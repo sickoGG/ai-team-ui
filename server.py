@@ -274,6 +274,18 @@ def hermes_session(db, s):
     return b.runs
 
 
+def read_agy_log(path):
+    """Runs that Antigravity ended with no response (e.g. quota). Only its CLI log records these."""
+    found, conv = [], None
+    with open(path, encoding="utf-8", errors="replace") as fh:
+        for line in fh:
+            if m := re.search(r"Created conversation ([0-9a-f-]{36})", line):
+                conv = m.group(1)
+            elif conv and (m := re.search(r"run ended with error and no response: (.*)", line)):
+                found.append({"conv": conv, "error": m.group(1).strip()[:500]})   # the log has account data: keep only this
+    return found
+
+
 CACHE, LOCK = {}, threading.Lock()
 
 
@@ -304,6 +316,16 @@ def collect():
     except (sqlite3.Error, OSError, KeyError, TypeError, AttributeError, ValueError) as e:
         problems.append(f"Hermes: {e}")
 
+    failures = {}
+    for path in GEMINI.glob("antigravity-cli/log/cli-*.log"):
+        try:
+            written = path.stat().st_mtime
+            if written > since:
+                for f in cached(path, read_agy_log):
+                    failures[f["conv"]] = (written, f["error"])
+        except OSError as e:
+            problems.append(f"{path.name}: {type(e).__name__}")
+
     last = {}
     for r in runs:
         src = r["id"].rsplit(":", 1)[0]
@@ -311,8 +333,13 @@ def collect():
             last[src] = r
     for r in runs:
         if r["status"] == "open":
-            newest = last[r["id"].rsplit(":", 1)[0]] is r
-            r["status"] = "running" if newest and now - r["end"] < STALE else "stopped"
+            src = r["id"].rsplit(":", 1)[0]
+            newest = last[src] is r
+            written, error = failures.get(src, (0, ""))
+            if r["agent"] == "agy" and newest and written >= r["end"] - 5:     # not an older failure of a resumed chat
+                r.update(status="failed", error=error, end=max(r["end"], written))
+            else:
+                r["status"] = "running" if newest and now - r["end"] < STALE else "stopped"
     team = {r["session"] for r in runs if r["agent"] == "claude" and (
         (TEAM_PROMPT.match(r["prompt"]) and (r["models"] or r["status"] == "running"))    # not if cancelled at once
         or any(s["label"] == "ใช้ skill ai-team" for s in r["steps"]))}

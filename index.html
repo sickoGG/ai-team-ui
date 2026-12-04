@@ -9,13 +9,13 @@
   color-scheme: light dark;
   --ground: #e6eee9; --sheet: #f8fbf9; --grid: #c9d8d0; --ink: #17312b; --soft: #4a635b;
   --claude: #2f5fb3; --helper: #8a4fa3; --hermes: #b36b00; --agy: #12806f; --bad: #b3261e;
-  --pick: #d3e2da;
+  --pick: #d3e2da; --ok: #1d7a3c; --warn: #8a5a00;
 }
 @media (prefers-color-scheme: dark) {
   :root {
     --ground: #13241f; --sheet: #1b302a; --grid: #2f4a41; --ink: #e0ebe6; --soft: #a3b9b0;
     --claude: #7fa8f0; --helper: #cb97e0; --hermes: #eba94a; --agy: #4cc4b0; --bad: #ff8a80;
-    --pick: #29443b;
+    --pick: #29443b; --ok: #7fd69a; --warn: #f0c060;
   }
 }
 * { box-sizing: border-box; }
@@ -37,7 +37,7 @@ h1, h2, h3 { margin: 0; line-height: 1.35; }
 .alert { margin: 4px 24px; color: var(--bad); font-weight: 700; }
 .alert:empty { display: none; }
 
-.graph { position: relative; margin: 0 24px 20px; }
+.graph { position: relative; margin: 0 24px 4px; }
 .graph svg { display: block; width: 100%; overflow: hidden; }
 .graph line.tick { stroke: var(--grid); }
 .graph text { fill: var(--soft); font-size: 12px; }
@@ -45,12 +45,17 @@ h1, h2, h3 { margin: 0; line-height: 1.35; }
 .graph rect { cursor: pointer; }
 .graph rect.dim { opacity: .38; }
 .graph rect.failed, .graph rect.stopped { fill: var(--sheet); stroke-width: 2; }
-.lane { position: absolute; left: 0; pointer-events: none; line-height: 1.3; }
-.lane b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lane small { font-weight: 400; font-size: 13px; color: var(--soft); }
-.lane span { display: block; font-size: 13px; color: var(--soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lane { position: absolute; left: 0; pointer-events: none; line-height: 1.35; }
+.lane .head { display: flex; gap: 6px; align-items: center; white-space: nowrap; }
+.lane b { overflow: hidden; text-overflow: ellipsis; font-size: 14px; }
+.lane .sub { display: block; font-size: 12px; color: var(--soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lane .busy { color: var(--ink); }
-
+.legend { margin: 0 24px 12px; font-size: 12px; color: var(--soft); }
+.updated, .rangeName { font-size: 13px; color: var(--soft); }
+.chip { display: inline-block; flex: none; padding: 2px 8px; border: 1px solid currentColor; border-radius: 99px; font-size: 12px; font-weight: 700; line-height: 1.6; white-space: nowrap; }
+.s-running { color: var(--claude); } .s-quiet { color: var(--warn); } .s-done { color: var(--ok); }
+.s-failed { color: var(--bad); } .s-stopped { color: var(--soft); }
+body.stale .graph, body.stale .main { opacity: .55; }
 .main { display: grid; grid-template-columns: 290px minmax(0, 1fr); background: var(--sheet); min-height: 60vh; }
 .jobs { border-right: 1px solid var(--grid); padding: 16px 12px; }
 .jobs > label { display: flex; gap: 8px; align-items: center; padding: 0 12px 10px; font-size: 14px; }
@@ -58,25 +63,31 @@ h1, h2, h3 { margin: 0; line-height: 1.35; }
 .jobs li button { width: 100%; text-align: left; background: none; border: 0; border-radius: 4px; padding: 8px 12px; }
 .jobs li button:hover, .jobs li button[aria-current=true] { background: var(--pick); }
 .jobs .name { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; line-height: 1.45; }
-.jobs .meta { display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--soft); }
+.jobs .meta { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; margin-top: 4px; font-size: 13px; color: var(--soft); }
+.jobs .who { display: flex; gap: 4px; margin-left: auto; }
+.jobs li + li { border-top: 1px solid var(--grid); }
+.jobs li button.running { box-shadow: inset 4px 0 0 var(--claude); }
 .dot { display: inline-block; width: 10px; height: 10px; flex: none; }
 .claude { --c: var(--claude); } .helper { --c: var(--helper); } .hermes { --c: var(--hermes); } .agy { --c: var(--agy); }
 .dot { background: var(--c); }
 rect.claude, rect.helper, rect.hermes, rect.agy { fill: var(--c); stroke: var(--c); }
 
 .detail { padding: 20px 28px 60px; min-width: 0; }
-.ask { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 20px; font-weight: 700; line-height: 1.45; max-width: 44em; max-height: 9em; overflow: auto; }
-.where { color: var(--soft); margin: 4px 0 0; font-size: 14px; }
+.ask { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 18px; font-weight: 700; line-height: 1.45; max-width: 48em; max-height: 4.4em; overflow: auto; }
+.where { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; color: var(--soft); margin: 8px 0 0; font-size: 14px; }
 .latest { margin-top: 8px; background: none; border: 1px solid var(--soft); border-radius: 4px; padding: 2px 12px; font-size: 14px; }
-.round { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 28px; margin-top: 28px; }
-.run { min-width: 0; }
-.run header { display: flex; flex-wrap: wrap; gap: 2px 10px; align-items: center; padding-bottom: 6px; border-bottom: 2px solid var(--c); }
+.section { margin: 24px 0 8px; font-size: 14px; color: var(--soft); }
+.round { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 16px; align-items: start; }
+.run { min-width: 0; border: 1px solid var(--grid); border-top: 3px solid var(--c); border-radius: 6px; padding: 10px 16px 12px; }
+.run header { display: flex; flex-wrap: wrap; gap: 2px 10px; align-items: center; padding-bottom: 6px; border-bottom: 1px solid var(--grid); }
 .run h2 { font-size: 16px; }
 .run header span { font-size: 14px; color: var(--soft); }
-.run header .state { margin-left: auto; color: var(--ink); white-space: nowrap; }
-.run header .state span { color: var(--soft); font-weight: 400; }
-.run header .state .label { color: inherit; font-weight: inherit; }
-.run header .failed { color: var(--bad); font-weight: 700; }
+.run header .state { display: flex; gap: 8px; align-items: center; margin-left: auto; }
+.run header .chip { font-size: 12px; }
+.run header .chip.s-running { color: var(--claude); } .run header .chip.s-quiet { color: var(--warn); } .run header .chip.s-done { color: var(--ok); }
+.run header .chip.s-failed { color: var(--bad); }
+.clamp.closed { max-height: 9em; overflow: hidden; -webkit-mask-image: linear-gradient(#000 55%, transparent); mask-image: linear-gradient(#000 55%, transparent); }
+.more { background: none; border: 0; padding: 4px 0; font-size: 14px; color: var(--claude); text-decoration: underline; }
 .error { color: var(--bad); overflow-wrap: anywhere; white-space: pre-wrap; }
 details { font-size: 14px; margin-top: 10px; color: var(--soft); }
 summary { cursor: pointer; width: fit-content; }
@@ -98,7 +109,7 @@ details pre { white-space: pre-wrap; }
 .empty { max-width: 34em; padding: 40px 0; }
 
 @media (max-width: 760px) {
-  .top { padding: 12px 16px 4px; } .graph { margin: 0 16px 16px; } .alert { margin: 4px 16px; }
+  .top { padding: 12px 16px 4px; } .graph { margin: 0 16px 4px; } .legend { margin: 0 16px 12px; } .alert { margin: 4px 16px; }
   .main { display: flex; flex-direction: column; }
   .detail { padding: 16px 16px 32px; order: -1; }
   .jobs { border-right: 0; border-top: 1px solid var(--grid); padding: 16px 4px; }
@@ -113,14 +124,18 @@ details pre { white-space: pre-wrap; }
 <div class="top">
   <h1>AI Team</h1>
   <div class="summary" id="summary" role="status"></div>
+  <span class="updated" id="updated"></span>
+  <span class="rangeName" aria-hidden="true">กราฟ:</span>
   <fieldset class="range" id="range" aria-label="ช่วงเวลาในกราฟ">
-    <label><input type="radio" name="r" value="30" checked>30 นาที</label>
+    <label><input type="radio" name="r" value="job" checked>งานนี้</label>
+    <label><input type="radio" name="r" value="30">30 นาที</label>
     <label><input type="radio" name="r" value="180">3 ชม.</label>
     <label><input type="radio" name="r" value="1440">24 ชม.</label>
   </fieldset>
 </div>
 <div class="alert" id="alert" role="alert"></div>
 <div class="graph" id="graph"></div>
+<div class="legend">แท่งทึบ = กำลังทำ/เสร็จ · แท่งกลวง = พัง/หยุด · แท่งจาง = งานอื่น</div>
 <div class="main">
   <nav class="jobs" aria-label="งานใน 24 ชั่วโมง">
     <label><input type="checkbox" id="all">แสดงทุก session</label>
@@ -140,6 +155,9 @@ const QUIET = 180;      // seconds without log activity before a running job is 
 let full = null, data = null, picked = null, shown = "", listed = "", drawn = "", skew = 0;
 let timer = 0, polling = false;
 const last = new Map();     // run id -> status at the previous draw
+const expanded = new Set();     // run ids whose long answer the user opened
+const ICON = { running: "●", quiet: "…", done: "✓", failed: "✗", stopped: "■" };
+const STEPS = [60, 120, 300, 600, 900, 1800, 3600, 7200, 14400, 21600];     // axis tick spacing, seconds
 
 function el(tag, props, ...kids) {
   const n = document.createElement(tag);
@@ -225,43 +243,66 @@ function statusText(r) {
   }
   return STATE[r.status];
 }
-const quietNote = r => statusText(r) === STATE[r.status] ? "" : `, ${statusText(r)}`;
+function paintChip(n, r) {
+  const text = statusText(r), kind = r.status === "running" && text !== STATE.running ? "quiet" : r.status;
+  n.className = "chip s-" + kind;
+  n.textContent = `${ICON[kind]} ${text}`;
+}
+function statusChip(r) {
+  const n = el("span");
+  paintChip(n, r);
+  if (r.status === "running") n.dataset.quiet = r.id;     // repainted every second
+  return n;
+}
+function duration(from, to, running) {     // a duration that keeps counting while running
+  const n = el("span", {}, span(to - from));
+  if (running) n.dataset.start = from;
+  return n;
+}
 
+function graphWindow(current) {
+  const choice = document.querySelector("#range input:checked").value, t1 = now();
+  const root = choice === "job" && data.runs.find(r => r.id === current);
+  if (!root) return [t1 - (+choice || 30) * 60, t1];
+  const end = Math.max(...data.runs.filter(r => rootOf(r) === current).map(endOf));
+  const len = Math.max(end - root.start, 120), pad = len * .05;
+  return [root.start - pad, root.start + len + pad];
+}
 function drawGraph() {
-  const box = $("graph"), W = box.clientWidth, narrow = W < 700, left = narrow ? 0 : 250;
-  const mins = +document.querySelector("#range input:checked").value, t1 = now(), t0 = t1 - mins * 60;
+  const box = $("graph"), W = box.clientWidth, narrow = W < 700, left = narrow ? 0 : 260;
+  const current = picked || latest(), choice = document.querySelector("#range input:checked").value;
+  const [t0, t1] = graphWindow(current);
   const x = t => left + (t - t0) / (t1 - t0) * (W - left);
-  const key = JSON.stringify([W, mins, picked, $("all").checked, $("team").checked]);
-  if (key === drawn && box.querySelector("rect:hover")) return;     // redrawing would drop the tooltip
-  drawn = key;
+  const sig = JSON.stringify([W, choice, picked, choice === "job" && current, $("all").checked, $("team").checked]);
+  if (sig === drawn && box.querySelector("rect:hover")) return;     // redrawing would drop the tooltip
+  drawn = sig;
   const s = svg("svg", {}), labels = [], pos = {}, bars = [];
-  const current = picked || latest();
-  let y = 8;
+  let y = 6;
   for (const [key, name] of LANES) {
-    const all = data.runs.filter(r => r.agent === key), runs = all.filter(r => endOf(r) > t0), rows = [];
-    const top = y, barTop = y + (narrow ? 60 : 6);
+    const all = data.runs.filter(r => r.agent === key), runs = all.filter(r => endOf(r) > t0 && r.start < t1), rows = [];
+    const top = y, barTop = y + (narrow ? 46 : 4);
     for (const r of runs) {
-      const a = Math.max(left, x(r.start)), w = Math.max(5, x(endOf(r)) - a);
+      const a = Math.min(W - 5, Math.max(left, x(r.start))), w = Math.max(5, Math.min(W, x(endOf(r))) - a);
       let k = rows.findIndex(e => e + 2 < a);
       if (k < 0) k = rows.length;
       rows[k] = a + w;
       pos[r.id] = { x: a, y: barTop + k * 18 };
-      const b = svg("rect", { x: a, y: barTop + k * 18, width: w, height: 14, "data-id": rootOf(r),
+      const b = svg("rect", { x: a, y: barTop + k * 18, width: w, height: 14, rx: 3, "data-id": rootOf(r),
         class: `${key} ${r.status}${rootOf(r) === current ? "" : " dim"}` });
-      b.append(svg("title", {}, `${NAME[key]}: ${r.title.slice(0, 120)} (${models(r)} ${statusText(r)}, ${span(endOf(r) - r.start)})`));
+      b.append(svg("title", {}, `${NAME[key]} (${ROLE[key]}): ${r.title.slice(0, 120)} (${models(r)} ${statusText(r)}, ${span(endOf(r) - r.start)})`));
       bars.push(b);
     }
-    y = Math.max(barTop + rows.length * 18, top + 60) + 10;
+    y = Math.max(barTop + rows.length * 18, top + 44) + 6;
     const busy = all.filter(r => r.status === "running"), shownRun = busy.at(-1) || all.at(-1);
-    const label = el("div", { className: "lane " + key }, el("b", {}, el("i", { className: "dot" }), " " + name + " ", el("small", {}, ROLE[key])),
-      shownRun ? el("span", {}, model(shownRun.models.at(-1))) : null,
-      el("span", { className: busy.length ? "busy" : "" }, busy.length
-        ? `${shownRun.doing}, ${span(now() - shownRun.start)}${quietNote(shownRun)}${busy.length > 1 ? ` (อีก ${busy.length - 1} งาน)` : ""}`
-        : shownRun ? `ว่าง, ล่าสุด ${clock(shownRun.end)}` : $("all").checked ? "ยังไม่มีงานวันนี้" : "ยังไม่มีงานใน session นี้"));
+    const label = el("div", { className: "lane " + key },
+      el("div", { className: "head" }, el("i", { className: "dot" }), el("b", {}, name), shownRun ? statusChip(shownRun) : null),
+      el("span", { className: "sub" + (busy.length ? " busy" : "") }, busy.length
+        ? `${shownRun.doing}, ${span(now() - shownRun.start)}${busy.length > 1 ? ` (อีก ${busy.length - 1} งาน)` : ""}`
+        : shownRun ? `ล่าสุด ${clock(shownRun.end)}` : "ยังไม่มีงาน"));
     label.style.cssText = `top:${top}px;width:${narrow ? W : left - 20}px`;
     labels.push(label);
   }
-  const step = mins / (narrow ? 3 : 6) * 60;
+  const want = (t1 - t0) / (narrow ? 3 : 6), step = STEPS.find(v => v >= want) || STEPS.at(-1);
   for (let t = Math.ceil(t0 / step) * step; t < t1; t += step) {
     s.append(svg("line", { class: "tick", x1: x(t), x2: x(t), y1: 0, y2: y }));
     if (x(t) < W - 36) s.append(svg("text", { x: x(t) + 4, y: y + 12 }, clock(t)));
@@ -292,10 +333,11 @@ function drawList() {
   const focus = document.activeElement?.dataset?.id;
   $("jobs").replaceChildren(...jobs.map(r => {
     const who = new Set([r.agent, ...data.runs.filter(c => c.parent === r.id).map(c => c.agent)]);
-    const b = el("button", { type: "button" },
+    const b = el("button", { type: "button", className: r.status, title: models(r) },
       el("span", { className: "name" }, r.title),
-      el("span", { className: "meta" }, [clock(r.start), statusText(r), models(r)].filter(Boolean).join(" · "),
-        ...[...who].map(a => el("i", { className: "dot " + a, title: NAME[a] }))));
+      el("span", { className: "meta" }, statusChip(r), el("span", {}, clock(r.start)),
+        duration(r.start, endOf(r), r.status === "running"),
+        el("span", { className: "who" }, ...[...who].map(a => el("i", { className: "dot " + a, title: NAME[a] })))));
     b.dataset.id = r.id;
     if (r.id === current) b.setAttribute("aria-current", "true");
     return el("li", {}, b);
@@ -303,24 +345,48 @@ function drawList() {
   if (focus) [...$("jobs").querySelectorAll("button")].find(b => b.dataset.id === focus)?.focus();
 }
 
-function runView(r) {
-  const text = el("span", { className: "label" }, statusText(r));
-  if (r.status === "running") text.dataset.quiet = r.id;
-  const state = el("span", { className: "state " + r.status }, text, " ");
-  const time = el("span", {}, span(endOf(r) - r.start));
-  if (r.status === "running") time.dataset.start = r.start;
+function answerView(r, isLead) {
+  if (isLead) return [markdown(r.answer)];      // the outcome is never folded
+  const body = el("div", { className: "clamp" + (expanded.has(r.id) ? "" : " closed") }, markdown(r.answer));
+  const btn = el("button", { type: "button", className: "more" });
+  btn.dataset.key = r.id + "more";
+  const set = open => {
+    open ? expanded.add(r.id) : expanded.delete(r.id);
+    body.classList.toggle("closed", !open);
+    btn.textContent = open ? "ย่อ" : "อ่านต่อ";
+    btn.setAttribute("aria-expanded", open);
+  };
+  set(expanded.has(r.id));
+  btn.onclick = () => set(!expanded.has(r.id));
+  body.addEventListener("focusin", () => set(true));     // never focus a link that is folded away
+  return [body, btn];
+}
+function runView(r, isLead) {
   const n = el("section", { className: "run " + r.agent },
-    el("header", {}, el("i", { className: "dot" }), el("h2", {}, NAME[r.agent]), el("span", {}, [ROLE[r.agent], models(r)].filter(Boolean).join(" · ")), state));
-  state.append(time);
+    el("header", {}, el("i", { className: "dot" }), el("h2", {}, NAME[r.agent]), el("span", {}, [ROLE[r.agent], models(r)].filter(Boolean).join(" · ")),
+      el("span", { className: "state" }, statusChip(r), duration(r.start, endOf(r), r.status === "running"))));
   if (r.status === "running") n.append(el("p", {}, r.doing));
   if (r.error) n.append(el("p", { className: "error" }, r.error));
-  if (r.answer && r.status !== "running") n.append(markdown(r.answer));
+  if (r.answer && r.status !== "running") n.append(...answerView(r, isLead));
   else if (r.status === "stopped") n.append(el("p", {}, "ไม่มีคำตอบ งานถูกหยุดหรือปิดไปก่อน"));
-  const more = (key, title, body) => { const d = el("details", {}, el("summary", {}, title), body); d.dataset.key = r.id + key; n.append(d); };
+  const more = (key, title, body) => {
+    const head = el("summary", {}, title), d = el("details", {}, head, body);
+    d.dataset.key = r.id + key;
+    head.dataset.key = r.id + key + "head";
+    n.append(d);
+  };
   if (r.steps.length) more("steps", `ขั้นตอน ${r.steps.length}`, el("ol", {}, ...r.steps.map(s =>
     el("li", {}, s.label + (s.error ? " (ไม่สำเร็จ)" : s.done ? "" : r.status === "running" ? " (กำลังทำ)" : "")))));
   if (r.parent) more("ask", "โจทย์ที่ได้รับ", el("pre", {}, r.prompt));
   return n;
+}
+function teamRounds(runs) {
+  const groups = new Map();
+  for (const r of runs) groups.set(r.group, [...(groups.get(r.group) || []), r]);
+  let n = 0;
+  return [...groups.values()].flatMap(g => [
+    el("h3", { className: "section" }, g.every(r => r.agent === "helper") ? "ผู้ช่วยของ Claude" : `ปรึกษาทีม รอบ ${++n}`),
+    el("div", { className: "round" }, ...g.map(r => runView(r, false)))]);
 }
 
 async function drawDetail() {
@@ -340,19 +406,28 @@ async function drawDetail() {
   const changedJob = !shown.startsWith(JSON.stringify([id]).slice(0, -1));
   shown = sig;
   const open = new Set([...box.querySelectorAll("details[open]")].map(d => d.dataset.key));
-  const rounds = new Map();
-  for (const r of runs) if (r !== root) rounds.set(r.group, [...(rounds.get(r.group) || []), r]);
+  const focus = box.contains(document.activeElement) ? document.activeElement.dataset.key : null;
+  const running = root.status === "running", latestBtn = el("button", { type: "button", className: "latest", onclick: () => pick(null) }, "กลับไปงานล่าสุด");
+  latestBtn.dataset.key = "latest";
+  const team = runs.filter(r => r !== root);
   box.replaceChildren(
     el("div", { className: "ask", tabIndex: 0 }, root.prompt),
-    el("p", { className: "where" }, [root.project, "เริ่ม " + clock(root.start)].filter(Boolean).join(", ")),
-    picked ? el("button", { type: "button", className: "latest", onclick: () => pick(null) }, "กลับไปงานล่าสุด") : "",
-    ...[...rounds.values()].map(g => el("div", { className: "round" }, ...g.map(runView))),
-    el("div", { className: "round" }, runView(root)));
+    el("p", { className: "where" }, statusChip(root),
+      el("span", {}, "รวม ", duration(root.start, Math.max(...runs.map(endOf)), running)),
+      el("span", {}, [root.project, "เริ่ม " + clock(root.start)].filter(Boolean).join(", "))),
+    picked ? latestBtn : "",
+    el("h3", { className: "section" }, running ? "Claude กำลังทำ" : "ผลลัพธ์จาก Claude"),
+    el("div", { className: "round" }, runView(root, true)),
+    ...teamRounds(team));
   if (!changedJob) box.querySelectorAll("details").forEach(d => { d.open = open.has(d.dataset.key); });
+  box.querySelectorAll(".clamp.closed").forEach(c => {      // short answers need no button
+    if (c.scrollHeight <= c.clientHeight + 2) { c.classList.remove("closed"); c.nextElementSibling.hidden = true; }
+  });
+  if (focus) [...box.querySelectorAll("[data-key]")].find(n => n.dataset.key === focus)?.focus({ preventScroll: true });
 }
 
 async function get(url) {
-  const r = await fetch(url);
+  const r = await fetch(url, { signal: AbortSignal.timeout(10000) });
   if (!r.ok) throw new Error(`${r.status} ${(await r.text()).slice(0, 200)}`);
   return r.json();
 }
@@ -395,10 +470,13 @@ async function poll() {
   try {
     full = await get("/api/state");
     skew = full.now - Date.now() / 1000;
+    document.body.classList.remove("stale");
+    $("updated").textContent = "อัปเดต " + new Date().toLocaleTimeString("th-TH");
     await draw();
     $("alert").textContent = data.problems.length ? "อ่าน log ไม่ได้บางส่วน: " + data.problems.join(", ") : "";
   } catch (e) {
-    $("alert").textContent = e.message === "Failed to fetch"
+    document.body.classList.add("stale");       // what is on screen is no longer live
+    $("alert").textContent = e.message === "Failed to fetch" || e.name === "TimeoutError"
       ? "ต่อ server ไม่ได้ ข้อมูลอาจเก่า เปิดใหม่ด้วยคำสั่ง ai-team-ui" : "โหลดข้อมูลไม่ได้: " + e.message;
   }
   polling = false;
@@ -430,10 +508,11 @@ $("team").addEventListener("change", draw);
 $("all").addEventListener("change", draw);
 addEventListener("resize", () => data && drawGraph());
 setInterval(() => {
+  if (document.body.classList.contains("stale")) return;      // do not keep counting on old data
   document.querySelectorAll("[data-start]").forEach(n => { n.textContent = span(now() - n.dataset.start); });
   document.querySelectorAll("[data-quiet]").forEach(n => {
     const r = full.runs.find(x => x.id === n.dataset.quiet);
-    if (r) n.textContent = statusText(r);
+    if (r) paintChip(n, r);
   });
 }, 1000);
 poll();
