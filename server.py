@@ -9,6 +9,7 @@ import re
 import sqlite3
 import threading
 import time
+import traceback
 import webbrowser
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -229,7 +230,7 @@ def read_agy(path):
     return b.runs
 
 
-def read_hermes(since):
+def read_hermes(since, problems):
     if not HERMES_DB.exists():
         return []
     db = sqlite3.connect(HERMES_DB.as_uri() + "?mode=ro", uri=True, timeout=2)
@@ -238,32 +239,39 @@ def read_hermes(since):
     try:
         for s in db.execute("select id, model, cwd, ended_at from sessions where started_at > ? "
                             "order by started_at", (since,)).fetchall():
-            b = Builder("hermes", s["id"], base(s["cwd"] or ""))
-            b.model = (s["model"] or "").split("/")[-1]
-            for m in db.execute("select role, content, tool_calls, timestamp, finish_reason "
-                                "from messages where session_id = ? order by id", (s["id"],)):
-                t, text = m["timestamp"], m["content"] or ""
-                if m["role"] == "user":
-                    b.prompt(t, BOILERPLATE.sub("", text, count=1))
-                elif m["role"] == "tool":
-                    b.result(t)
-                elif m["role"] == "assistant":
-                    calls = json.loads(m["tool_calls"]) if m["tool_calls"] else []
-                    for c in calls:
-                        fn = c.get("function") or {}
-                        try:
-                            args = json.loads(fn.get("arguments") or "{}")
-                        except ValueError:
-                            args = {}
-                        b.step(t, fn.get("name", ""), args)
-                    if text and not calls:
-                        b.answer(t, text)
-            if b.cur and b.cur["status"] == "open" and s["ended_at"]:
-                b.fail(s["ended_at"], "Hermes ปิดไปก่อนตอบ")
-            runs += b.runs
+            try:
+                runs += hermes_session(db, s)
+            except (KeyError, TypeError, AttributeError, ValueError) as e:    # one bad session only
+                problems.append(f"Hermes {s['id']}: {type(e).__name__}")
     finally:
         db.close()
     return runs
+
+
+def hermes_session(db, s):
+    b = Builder("hermes", s["id"], base(s["cwd"] or ""))
+    b.model = (s["model"] or "").split("/")[-1]
+    for m in db.execute("select role, content, tool_calls, timestamp, finish_reason "
+                        "from messages where session_id = ? order by id", (s["id"],)):
+        t, text = float(m["timestamp"]), m["content"] or ""    # float() rejects NULL here, not later
+        if m["role"] == "user":
+            b.prompt(t, BOILERPLATE.sub("", text, count=1))
+        elif m["role"] == "tool":
+            b.result(t)
+        elif m["role"] == "assistant":
+            calls = json.loads(m["tool_calls"]) if m["tool_calls"] else []
+            for c in calls:
+                fn = c.get("function") or {}
+                try:
+                    args = json.loads(fn.get("arguments") or "{}")
+                except ValueError:
+                    args = {}
+                b.step(t, fn.get("name", ""), args)
+            if text and not calls:
+                b.answer(t, text)
+    if b.cur and b.cur["status"] == "open" and s["ended_at"]:
+        b.fail(float(s["ended_at"]), "Hermes ปิดไปก่อนตอบ")
+    return b.runs
 
 
 CACHE, LOCK = {}, threading.Lock()
@@ -292,8 +300,8 @@ def collect():
         except (OSError, KeyError, TypeError, AttributeError, ValueError) as e:
             problems.append(f"{path.name}: {type(e).__name__}")
     try:
-        runs += read_hermes(since)
-    except (sqlite3.Error, ValueError) as e:
+        runs += read_hermes(since, problems)
+    except (sqlite3.Error, OSError, KeyError, TypeError, AttributeError, ValueError) as e:
         problems.append(f"Hermes: {e}")
 
     last = {}
@@ -365,6 +373,13 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(404, b"not found", "text/plain")
         except (ConnectionError, TimeoutError):
             pass
+        except Exception as e:      # tell the page why, instead of dropping the connection
+            traceback.print_exc()
+            try:
+                reason = f"{type(e).__name__}: {e}"[:200]
+                self.reply(500, reason.encode(errors="replace"), "text/plain; charset=utf-8")
+            except (ConnectionError, TimeoutError):
+                pass
 
     def reply(self, code, body, ctype):
         self.send_response(code)

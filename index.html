@@ -75,6 +75,7 @@ rect.claude, rect.helper, rect.hermes, rect.agy { fill: var(--c); stroke: var(--
 .run header span { font-size: 14px; color: var(--soft); }
 .run header .state { margin-left: auto; color: var(--ink); white-space: nowrap; }
 .run header .state span { color: var(--soft); font-weight: 400; }
+.run header .state .label { color: inherit; font-weight: inherit; }
 .run header .failed { color: var(--bad); font-weight: 700; }
 .error { color: var(--bad); overflow-wrap: anywhere; white-space: pre-wrap; }
 details { font-size: 14px; margin-top: 10px; color: var(--soft); }
@@ -124,6 +125,7 @@ details pre { white-space: pre-wrap; }
   <nav class="jobs" aria-label="งานใน 24 ชั่วโมง">
     <label><input type="checkbox" id="all">แสดงทุก session</label>
     <label><input type="checkbox" id="team" checked>เฉพาะงานที่ใช้ทีม</label>
+    <label><input type="checkbox" id="notify">แจ้งเตือนเมื่องานจบ <small id="notifyNote"></small></label>
     <ol id="jobs"></ol>
   </nav>
   <main class="detail" id="detail"></main>
@@ -134,7 +136,10 @@ const NAME = Object.fromEntries(LANES);
 const ROLE = { claude: "คุมงาน เขียน code", helper: "วาง plan", hermes: "หา bug", agy: "design + security" };  // same roles as the ai-team skill
 const STATE = { running: "กำลังทำ", done: "เสร็จ", failed: "พัง", stopped: "หยุดก่อนเสร็จ" };
 const $ = id => document.getElementById(id);
-let full = null, data = null, picked = null, shown = "", listed = "", skew = 0;
+const QUIET = 180;      // seconds without log activity before a running job is called quiet
+let full = null, data = null, picked = null, shown = "", listed = "", drawn = "", skew = 0;
+let timer = 0, polling = false;
+const last = new Map();     // run id -> status at the previous draw
 
 function el(tag, props, ...kids) {
   const n = document.createElement(tag);
@@ -213,10 +218,22 @@ function markdown(src) {
 const rootOf = r => r.parent || r.id;
 const endOf = r => r.status === "running" ? now() : r.end;
 
+function statusText(r) {
+  if (r.status === "running") {     // a lead waiting on a busy helper is not quiet
+    const seen = Math.max(r.end, ...full.runs.filter(c => c.parent === r.id).map(c => c.end));
+    if (now() - seen > QUIET) return `เงียบมา ${Math.floor((now() - seen) / 60)} นาที`;
+  }
+  return STATE[r.status];
+}
+const quietNote = r => statusText(r) === STATE[r.status] ? "" : `, ${statusText(r)}`;
+
 function drawGraph() {
   const box = $("graph"), W = box.clientWidth, narrow = W < 700, left = narrow ? 0 : 250;
   const mins = +document.querySelector("#range input:checked").value, t1 = now(), t0 = t1 - mins * 60;
   const x = t => left + (t - t0) / (t1 - t0) * (W - left);
+  const key = JSON.stringify([W, mins, picked, $("all").checked, $("team").checked]);
+  if (key === drawn && box.querySelector("rect:hover")) return;     // redrawing would drop the tooltip
+  drawn = key;
   const s = svg("svg", {}), labels = [], pos = {}, bars = [];
   const current = picked || latest();
   let y = 8;
@@ -231,16 +248,16 @@ function drawGraph() {
       pos[r.id] = { x: a, y: barTop + k * 18 };
       const b = svg("rect", { x: a, y: barTop + k * 18, width: w, height: 14, "data-id": rootOf(r),
         class: `${key} ${r.status}${rootOf(r) === current ? "" : " dim"}` });
-      b.append(svg("title", {}, `${NAME[key]}: ${r.title.slice(0, 120)} (${models(r)} ${STATE[r.status]}, ${span(endOf(r) - r.start)})`));
+      b.append(svg("title", {}, `${NAME[key]}: ${r.title.slice(0, 120)} (${models(r)} ${statusText(r)}, ${span(endOf(r) - r.start)})`));
       bars.push(b);
     }
     y = Math.max(barTop + rows.length * 18, top + 60) + 10;
-    const busy = all.filter(r => r.status === "running"), last = busy.at(-1) || all.at(-1);
+    const busy = all.filter(r => r.status === "running"), shownRun = busy.at(-1) || all.at(-1);
     const label = el("div", { className: "lane " + key }, el("b", {}, el("i", { className: "dot" }), " " + name + " ", el("small", {}, ROLE[key])),
-      last ? el("span", {}, model(last.models.at(-1))) : null,
+      shownRun ? el("span", {}, model(shownRun.models.at(-1))) : null,
       el("span", { className: busy.length ? "busy" : "" }, busy.length
-        ? `${last.doing}, ${span(now() - last.start)}${busy.length > 1 ? ` (อีก ${busy.length - 1} งาน)` : ""}`
-        : last ? `ว่าง, ล่าสุด ${clock(last.end)}` : $("all").checked ? "ยังไม่มีงานวันนี้" : "ยังไม่มีงานใน session นี้"));
+        ? `${shownRun.doing}, ${span(now() - shownRun.start)}${quietNote(shownRun)}${busy.length > 1 ? ` (อีก ${busy.length - 1} งาน)` : ""}`
+        : shownRun ? `ว่าง, ล่าสุด ${clock(shownRun.end)}` : $("all").checked ? "ยังไม่มีงานวันนี้" : "ยังไม่มีงานใน session นี้"));
     label.style.cssText = `top:${top}px;width:${narrow ? W : left - 20}px`;
     labels.push(label);
   }
@@ -269,7 +286,7 @@ function latest() {
 
 function drawList() {
   const jobs = jobList(), current = picked || latest();
-  const sig = JSON.stringify([current, jobs.map(r => [r.id, r.status, r.models, r.end * (r.status !== "running")]), data.runs.length]);
+  const sig = JSON.stringify([current, jobs.map(r => [r.id, statusText(r), r.models, r.end * (r.status !== "running")]), data.runs.length]);
   if (sig === listed) return;
   listed = sig;
   const focus = document.activeElement?.dataset?.id;
@@ -277,7 +294,7 @@ function drawList() {
     const who = new Set([r.agent, ...data.runs.filter(c => c.parent === r.id).map(c => c.agent)]);
     const b = el("button", { type: "button" },
       el("span", { className: "name" }, r.title),
-      el("span", { className: "meta" }, [clock(r.start), STATE[r.status], models(r)].filter(Boolean).join(" · "),
+      el("span", { className: "meta" }, [clock(r.start), statusText(r), models(r)].filter(Boolean).join(" · "),
         ...[...who].map(a => el("i", { className: "dot " + a, title: NAME[a] }))));
     b.dataset.id = r.id;
     if (r.id === current) b.setAttribute("aria-current", "true");
@@ -287,7 +304,9 @@ function drawList() {
 }
 
 function runView(r) {
-  const state = el("span", { className: "state " + r.status }, STATE[r.status] + " ");
+  const text = el("span", { className: "label" }, statusText(r));
+  if (r.status === "running") text.dataset.quiet = r.id;
+  const state = el("span", { className: "state " + r.status }, text, " ");
   const time = el("span", {}, span(endOf(r) - r.start));
   if (r.status === "running") time.dataset.start = r.start;
   const n = el("section", { className: "run " + r.agent },
@@ -334,7 +353,7 @@ async function drawDetail() {
 
 async function get(url) {
   const r = await fetch(url);
-  if (!r.ok) throw new Error(r.status);
+  if (!r.ok) throw new Error(`${r.status} ${(await r.text()).slice(0, 200)}`);
   return r.json();
 }
 function draw() {
@@ -344,25 +363,61 @@ function draw() {
   const busy = LANES.filter(([k]) => data.runs.some(r => r.agent === k && r.status === "running")).map(l => l[1]);
   const text = busy.length ? "กำลังทำ: " + busy.join(", ") : "ทุกตัวว่าง";
   if ($("summary").textContent !== text) $("summary").textContent = text;
+  watch();
   drawGraph();
   drawList();
   return drawDetail();
 }
 function pick(id) { picked = id; draw(); }
-async function poll() {
-  if (!document.hidden) {
-    try {
-      full = await get("/api/state");
-      skew = full.now - Date.now() / 1000;
-      await draw();
-      $("alert").textContent = data.problems.length ? "อ่าน log ไม่ได้บางส่วน: " + data.problems.join(", ") : "";
-    } catch (e) {
-      $("alert").textContent = e.message === "Failed to fetch"
-        ? "ต่อ server ไม่ได้ ข้อมูลอาจเก่า เปิดใหม่ด้วยคำสั่ง ai-team-ui" : "โหลดข้อมูลไม่ได้: " + e.message;
-    }
+function watch() {
+  const jobs = new Set(jobList().filter(r => r.agent === "claude").map(r => r.id));
+  for (const r of full.runs) {
+    if (last.get(r.id) === "running" && r.status !== "running" && jobs.has(r.id)) announce(r);
+    last.set(r.id, r.status);       // nothing is "running" before the first load, so it stays silent
   }
-  setTimeout(poll, 2000);
 }
+function announce(r) {
+  if (document.hidden || !document.hasFocus()) {
+    if (r.status !== "done") document.title = "✗ AI Team";
+    else if (!document.title.startsWith("✗")) document.title = "✓ AI Team";
+  }
+  if ($("notify").checked && Notification.permission === "granted") {
+    try { new Notification(`AI Team: งาน${STATE[r.status]}`, { body: r.title.slice(0, 120), tag: r.id + r.end }); }
+    catch (e) { $("notifyNote").textContent = "(browser นี้แจ้งเตือนไม่ได้)"; }
+  }
+}
+const seenByUser = () => { document.title = "AI Team"; };
+
+async function poll() {
+  if (polling) return;
+  polling = true;
+  clearTimeout(timer);
+  try {
+    full = await get("/api/state");
+    skew = full.now - Date.now() / 1000;
+    await draw();
+    $("alert").textContent = data.problems.length ? "อ่าน log ไม่ได้บางส่วน: " + data.problems.join(", ") : "";
+  } catch (e) {
+    $("alert").textContent = e.message === "Failed to fetch"
+      ? "ต่อ server ไม่ได้ ข้อมูลอาจเก่า เปิดใหม่ด้วยคำสั่ง ai-team-ui" : "โหลดข้อมูลไม่ได้: " + e.message;
+  }
+  polling = false;
+  timer = setTimeout(poll, document.hidden ? 10000 : 2000);     // slower while hidden, but never stopped
+}
+
+$("notify").disabled = !("Notification" in window);
+$("notify").checked = !$("notify").disabled && Notification.permission === "granted" && localStorage.getItem("notify") === "1";
+$("notify").addEventListener("change", async e => {
+  const box = e.target;
+  const denied = box.checked && await Notification.requestPermission() !== "granted";
+  if (denied) box.checked = false;
+  $("notifyNote").textContent = denied ? "(browser ไม่อนุญาต)" : "";
+  localStorage.setItem("notify", box.checked ? "1" : "0");
+});
+addEventListener("focus", seenByUser);
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) { seenByUser(); poll(); }
+});
 $("graph").addEventListener("pointerdown", e => { if (e.target.dataset?.id) pick(e.target.dataset.id); });
 $("jobs").addEventListener("click", e => {
   const b = e.target.closest("button");
@@ -374,7 +429,13 @@ $("range").addEventListener("change", draw);
 $("team").addEventListener("change", draw);
 $("all").addEventListener("change", draw);
 addEventListener("resize", () => data && drawGraph());
-setInterval(() => document.querySelectorAll("[data-start]").forEach(n => { n.textContent = span(now() - n.dataset.start); }), 1000);
+setInterval(() => {
+  document.querySelectorAll("[data-start]").forEach(n => { n.textContent = span(now() - n.dataset.start); });
+  document.querySelectorAll("[data-quiet]").forEach(n => {
+    const r = full.runs.find(x => x.id === n.dataset.quiet);
+    if (r) n.textContent = statusText(r);
+  });
+}, 1000);
 poll();
 </script>
 </body>
