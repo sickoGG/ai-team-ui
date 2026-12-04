@@ -22,13 +22,25 @@ HERMES_DB = HOME / "AppData" / "Local" / "hermes" / "state.db"
 GEMINI = HOME / ".gemini"
 HERE = Path(__file__).resolve().parent
 
-KEEP = 24 * 3600      # how far back to look
+DAY = 24 * 3600
+MAX_DAYS = 90         # furthest back the history view can look
+MAX_JOBS = 500        # most jobs one history answer carries
 STALE = 620           # no log activity for this long = no longer running (tool calls may take 600 s)
 TEAM_CALL = re.compile(r"(?<![\w./-])(ai-team|hermes-ask|hermes|agy)\s+[-\"'$\w]")
 TEAM_PROMPT = re.compile(r"/ai-team(\s|$)")
 BOILERPLATE = re.compile(
     r"^\s*(/plan )?(Terminal commands are blocked in this session:[^\n]*\n)?"
     r"(Read-only task: do not edit[^\n]*\n)?\s*")
+# The review summary the ai-team skill asks the lead to end an answer with.
+FINDINGS = re.compile(r"^```ai-team-findings[ \t]*\r?\n(.*?)^```[ \t]*\r?$", re.M | re.S)
+MEMBERS = ("hermes", "agy", "hermes+agy")
+VERDICTS = ("fixed", "rejected", "open")
+# The only files served from disk. A request path is looked up here and never joined to a folder.
+JS = "text/javascript; charset=utf-8"     # set by hand: mimetypes on Windows reads the registry
+STATIC = {"/": ("index.html", "text/html; charset=utf-8"),
+          "/static/app.css": ("static/app.css", "text/css; charset=utf-8"),
+          **{f"/static/{name}.js": (f"static/{name}.js", JS)
+             for name in ("app", "views", "timeline", "format", "markdown", "vendor/htm-preact")}}
 
 
 def iso(s):
@@ -40,6 +52,36 @@ def iso(s):
 
 def base(path):
     return re.split(r"[\\/]", str(path).strip('"').rstrip("\\/"))[-1]
+
+
+def parse_findings(text):
+    """Rows of the last findings block in an answer, or None when it has no block."""
+    blocks = FINDINGS.findall(text)
+    if not blocks:
+        return None
+    rows, bad = [], 0
+    for line in blocks[-1].splitlines():
+        if not line.strip():
+            continue
+        try:
+            d = json.loads(line)
+            row = {k: d.get(k, "") for k in ("member", "location", "problem", "verdict", "reason")}
+            if (not all(isinstance(v, str) for v in row.values()) or row["member"] not in MEMBERS
+                    or row["verdict"] not in VERDICTS or not row["problem"]
+                    or (row["verdict"] == "rejected" and not row["reason"])):
+                raise ValueError(line)
+            rows.append(row)
+        except (ValueError, AttributeError):
+            bad += 1
+    return {"rows": rows, "bad": bad}
+
+
+def tokens(rows, keys, note=""):
+    """Sums usage dicts. keys = names for (new input, extra input, cache read, output). None = no data."""
+    if not rows:
+        return None
+    new, extra, cache, out = (sum(int(u.get(k) or 0) for u in rows) if k else 0 for k in keys)
+    return {"input": new + extra, "cache": cache, "output": out, "note": note}
 
 
 def label(name, args):
@@ -83,7 +125,8 @@ class Builder:
         self.runs.append({
             "id": f"{self.source}:{len(self.runs)}", "agent": self.agent, "models": [self.model] if self.model else [],
             "project": self.project, "prompt": text, "start": t, "end": t, "status": "open",
-            "steps": [], "answer": "", "error": "", "parent": None, "group": None})
+            "steps": [], "answer": "", "error": "", "parent": None, "group": None,
+            "tokens": None, "findings": None})
 
     def resume(self, t):
         if self.cur:
@@ -115,6 +158,9 @@ class Builder:
         if self.cur:
             self.touch(t)
             self.cur.update(answer=text, status="done", error="")
+            found = parse_findings(text) if self.agent == "claude" else None
+            if found:       # a later answer without a block does not erase it
+                self.cur["findings"] = found
 
     def fail(self, t, text):
         if self.cur:
@@ -149,6 +195,7 @@ def clean_prompt(text):
 def read_claude(path):
     sub = path.parent.name == "subagents"
     b = Builder("helper" if sub else "claude", path.stem, single=sub)
+    usage = {}      # run id -> message id -> usage
     for d in lines(path):
         kind, t = d.get("type"), iso(d.get("timestamp"))
         msg = d.get("message") or {}
@@ -179,6 +226,8 @@ def read_claude(path):
                 b.prompt(t, clean_prompt(text) or "(แนบไฟล์)")
         elif kind == "assistant":
             b.set_model(msg.get("model"))
+            if b.cur and isinstance(msg.get("usage"), dict):
+                usage.setdefault(b.cur["id"], {})[msg.get("id") or d.get("uuid")] = msg["usage"]
             for x in content if isinstance(content, list) else []:
                 if x.get("name") == "SubagentHandback":     # how a subagent delivers its report
                     b.answer(t, (x.get("input") or {}).get("message", ""))
@@ -190,6 +239,9 @@ def read_claude(path):
                     b.answer(t, x.get("text", ""))
                 else:
                     b.touch(t)
+    for r in b.runs:
+        r["tokens"] = tokens(list(usage.get(r["id"], {}).values()),
+                             ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens"))
     if sub:
         for r in b.runs:
             r["session"] = path.parent.parent.name
@@ -201,6 +253,7 @@ def read_claude(path):
 
 def read_agy(path):
     b = Builder("agy", path.parents[2].name)
+    usage = {}      # run id -> (usage rows, answers without usage)
     for d in lines(path):
         kind, t, text = d.get("type"), iso(d.get("created_at")), d.get("content") or ""
         if kind != "USER_INPUT":
@@ -210,6 +263,9 @@ def read_agy(path):
             m = re.search(r"<USER_REQUEST>(.*?)</USER_REQUEST>", text, re.S)
             b.prompt(t, BOILERPLATE.sub("", (m.group(1) if m else text).strip(), count=1))
         elif kind == "PLANNER_RESPONSE":
+            if b.cur:
+                rows = usage.setdefault(b.cur["id"], ([], []))
+                rows["input_tokens" not in d].append(d)
             calls = d.get("tool_calls") or []
             for c in calls:
                 b.step(t, c.get("name", ""), c.get("args"))
@@ -223,6 +279,10 @@ def read_agy(path):
             b.result(t)
             if b.cur and b.cur["status"] == "failed":   # recovered after an error
                 b.cur.update(status="open", error="")
+    for r in b.runs:
+        have, missing = usage.get(r["id"], ([], []))
+        r["tokens"] = tokens(have, ("input_tokens", None, "cache_read_tokens", "output_tokens"),
+                             "บางส่วน" if missing else "")
     # Antigravity stamps an answer when it starts writing; the file time tells when it finished.
     written = path.stat().st_mtime
     if b.cur and 0 < written - b.cur["end"] < 120:
@@ -237,8 +297,7 @@ def read_hermes(since, problems):
     db.row_factory = sqlite3.Row
     runs = []
     try:
-        for s in db.execute("select id, model, cwd, ended_at from sessions where started_at > ? "
-                            "order by started_at", (since,)).fetchall():
+        for s in db.execute("select * from sessions where started_at > ? order by started_at", (since,)).fetchall():
             try:
                 runs += hermes_session(db, s)
             except (KeyError, TypeError, AttributeError, ValueError) as e:    # one bad session only
@@ -271,6 +330,10 @@ def hermes_session(db, s):
                 b.answer(t, text)
     if b.cur and b.cur["status"] == "open" and s["ended_at"]:
         b.fail(float(s["ended_at"]), "Hermes ปิดไปก่อนตอบ")
+    row = dict(s)
+    # Hermes counts per session, so it can only be shown when the session holds a single request.
+    if len(b.runs) == 1 and any(row.get(k) for k in ("input_tokens", "output_tokens")):
+        b.cur["tokens"] = tokens([row], ("input_tokens", "cache_write_tokens", "cache_read_tokens", "output_tokens"))
     return b.runs
 
 
@@ -298,10 +361,18 @@ def cached(path, reader):
     return [dict(r) for r in hit[1]]
 
 
-def collect():
-    """All runs of the last day, with team runs attached to the Claude request that started them."""
+def prune(now):
+    """Forgets parsed files that are gone or too old for any view."""
+    for path, ((mtime_ns, _), _) in list(CACHE.items()):
+        if mtime_ns / 1e9 < now - MAX_DAYS * DAY or not path.exists():
+            del CACHE[path]
+
+
+def collect(days=1):
+    """All runs of the last days, with team runs attached to the Claude request that started them."""
     now = time.time()
-    since = now - KEEP
+    since = now - days * DAY
+    prune(now)
     runs, problems = [], []
     sources = [(p, read_claude) for pattern in ("*/*.jsonl", "*/*/subagents/*.jsonl") for p in CLAUDE.glob(pattern)]
     sources += [(p, read_agy) for p in GEMINI.glob("antigravity*/brain/*/.system_generated/logs/transcript.jsonl")]
@@ -368,8 +439,7 @@ def collect():
     return now, sorted(runs, key=lambda r: r["start"]), problems
 
 
-def state():
-    now, runs, problems = collect()
+def view(now, runs, problems):
     keys = ("id", "agent", "models", "project", "start", "end", "status", "parent", "doing", "session")
     # Current = the ai-team session the user typed in last, so it does not jump while several are working.
     current = max((r for r in runs if r["agent"] == "claude" and r["in_team"]),
@@ -378,8 +448,25 @@ def state():
             "runs": [{**{k: r[k] for k in keys}, "title": r["prompt"][:240]} for r in runs]}
 
 
-def job(job_id):
-    _, runs, _ = collect()
+def state():
+    return view(*collect())
+
+
+def history(days, query):
+    """Same shape as state(), over a longer window, optionally only jobs whose text matches."""
+    now, runs, problems = collect(days)
+    query = query.strip().casefold()
+    roots = [r for r in runs if not r["parent"]]
+    if len(query) >= 2:     # a hit in a team answer brings the whole job
+        hits = {r["parent"] or r["id"] for r in runs if query in f"{r['prompt']}\n{r['answer']}".casefold()}
+        roots = [r for r in roots if r["id"] in hits]
+    keep = {r["id"] for r in roots[-MAX_JOBS:]}      # runs are sorted oldest first
+    data = view(now, [r for r in runs if (r["parent"] or r["id"]) in keep], problems)
+    return {**data, "total": len(roots), "truncated": len(roots) > MAX_JOBS}
+
+
+def job(job_id, days=1):
+    _, runs, _ = collect(days)
     return {"runs": [{k: v for k, v in r.items() if k not in ("session", "in_team")}
                      for r in runs if r["id"] == job_id or r["parent"] == job_id]}
 
@@ -391,11 +478,20 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(403, b"forbidden", "text/plain")
         url = urlparse(self.path)
         try:
-            if url.path == "/":
-                return self.reply(200, (HERE / "index.html").read_bytes(), "text/html; charset=utf-8")
-            if url.path in ("/api/state", "/api/job"):
+            if url.path in STATIC:
+                name, ctype = STATIC[url.path]
+                return self.reply(200, (HERE / name).read_bytes(), ctype)
+            if url.path in ("/api/state", "/api/job", "/api/history"):
+                args = {k: v[0] for k, v in parse_qs(url.query).items()}
+                days = int(args["days"]) if args.get("days", "").isdecimal() else 1
+                days = min(max(days, 1), MAX_DAYS)
                 with LOCK:
-                    data = state() if url.path == "/api/state" else job(parse_qs(url.query).get("id", [""])[0])
+                    if url.path == "/api/state":
+                        data = state()
+                    elif url.path == "/api/history":
+                        data = history(days, args.get("q", ""))
+                    else:
+                        data = job(args.get("id", ""), days)
                 return self.reply(200, json.dumps(data, ensure_ascii=False).encode(), "application/json")
             self.reply(404, b"not found", "text/plain")
         except (ConnectionError, TimeoutError):
@@ -415,7 +511,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Content-Security-Policy",
-                         "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; "
+                         "default-src 'none'; style-src 'self'; script-src 'self'; "
                          "connect-src 'self'; img-src data:; frame-ancestors 'none'; base-uri 'none'")
         self.end_headers()
         self.wfile.write(body)
