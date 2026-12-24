@@ -1,3 +1,5 @@
 *.sh text eol=lf
 *.cmd text eol=crlf
 static/vendor/** -text
+team/bin/* text eol=lf
+team/**/*.md text eol=lf

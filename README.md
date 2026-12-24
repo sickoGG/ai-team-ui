@@ -142,16 +142,25 @@ ai-team --roles bugs,tests,design -o out -f prompt.txt   # ผู้เชี่
 - โจทย์และไฟล์ที่ให้ทีมอ่านถูกส่งไปยัง model ภายนอก (Helix, Google) ห้ามใส่ `.env`, key หรือ token
 - Hermes ถูกห้ามแก้ไฟล์ด้วย prompt เท่านั้น ส่วน Scout, Bugs และ Tests ไม่มี terminal แต่เครื่องมือไฟล์ยังเขียนได้ ให้เช็ก `git status` หลังเรียก
 
-### ไฟล์ของทีม (ไม่อยู่ใน repo นี้)
+### ติดตั้งทีม
 
-Dashboard เปิดได้โดยไม่ต้องมีไฟล์เหล่านี้ แต่คำสั่ง `/ai-team` ต้องใช้ครบ รวมถึง CLI `hermes` และ `agy` ที่ login แล้ว
+Dashboard เปิดได้โดยไม่ต้องติดตั้งส่วนนี้ ถ้าจะใช้ `/ai-team` ต้องมี Claude Code กับ CLI `hermes` และ `agy` ที่ login แล้ว จากนั้นรันใน Git Bash:
 
-| ไฟล์ | หน้าที่ |
-|---|---|
-| `~/.claude/skills/ai-team/SKILL.md` | กติกาของทีม |
-| `~/.claude/agents/planner.md` | Planner |
-| `~/.local/bin/ai-team` | เรียกทีมและส่งข้อความระหว่างกัน |
-| `~/.local/bin/hermes-ask` | เรียก Hermes หนึ่งครั้ง |
+```
+./team/install.sh            # copy ไปที่ home ถ้ามีไฟล์เดิมที่ต่างกันจะสำรองให้ก่อน
+./team/install.sh --check    # ดูว่าไฟล์ในเครื่องต่างจาก repo ไหม ไม่แก้อะไร
+```
+
+| ใน repo | ติดตั้งไปที่ | หน้าที่ |
+|---|---|---|
+| `team/skills/ai-team/SKILL.md` | `~/.claude/skills/ai-team/SKILL.md` | กติกาของทีม |
+| `team/agents/planner.md` | `~/.claude/agents/planner.md` | Planner |
+| `team/bin/ai-team` | `~/.local/bin/ai-team` | เรียกทีมและส่งข้อความระหว่างกัน |
+| `team/bin/hermes-ask` | `~/.local/bin/hermes-ask` | เรียก Hermes หนึ่งครั้ง |
+
+- แก้ไฟล์ใน `team/` แล้วรัน `install.sh` ใหม่ ถ้าแก้ไฟล์ที่ home โดยตรง ต้อง copy กลับมาเอง
+- ชื่อ model ตั้งไว้ใน `team/bin/ai-team` (`LUNA`, `DEEPSEEK`) ต้องเปลี่ยนให้ตรงกับที่ account ใช้ได้
+- `ai-team` ใช้ได้บน Windows ผ่าน Git Bash เท่านั้น (ใช้ `cygpath`)
 
 ## สำหรับพัฒนา
 
