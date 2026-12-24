@@ -25,7 +25,7 @@ h1, h2, h3 { margin: 0; line-height: 1.4; }
 .btn { background: var(--sheet); border: 1px solid var(--grid); border-radius: 7px; padding: 4px 12px; font-size: 13px; }
 .btn:hover { background: var(--pick); }
 .panel { background: var(--sheet); border-radius: 12px; }
-.claude { --c: var(--claude); } .helper { --c: var(--helper); } .hermes { --c: var(--hermes); } .agy { --c: var(--agy); }
+.claude { --c: var(--claude); } .helper { --c: var(--helper); } .hermes { --c: var(--hermes); } .agy { --c: var(--agy); } .you { --c: var(--soft); }
 .badge { display: inline-grid; place-items: center; flex: none; width: 26px; height: 26px; border-radius: 8px;
   background: var(--c); color: var(--on); font-size: 13px; font-style: normal; font-weight: 700; line-height: 1; }
 .chip { display: inline-block; flex: none; font-size: 13px; font-weight: 700; white-space: nowrap; }
@@ -138,6 +138,23 @@ summary { cursor: pointer; width: fit-content; }
 details ol { margin: 6px 0; padding-left: 24px; }
 details li { overflow-wrap: anywhere; }
 .received { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.tabs { width: fit-content; margin-top: 20px; }
+.tabs button { padding: 4px 18px; font-size: 14px; }
+.chat { margin-top: 20px; }
+.chat > .seg { width: fit-content; max-width: 100%; flex-wrap: wrap; }
+.chat ol { margin: 0; }
+.chat > ol { display: flex; flex-direction: column; gap: 18px; padding: 0; margin-top: 18px; list-style: none; }
+.msg { display: flex; gap: 10px; align-items: flex-start; width: min(100%, 50rem); scroll-margin-top: calc(var(--top) + 12px); }
+.msg.lead { flex-direction: row-reverse; align-self: flex-end; }
+.msg .badge { margin-top: 10px; }
+.bubble { min-width: 0; flex: 0 1 auto; padding: 10px 18px 14px; background: var(--sheet); border-radius: 4px 14px 14px 14px; }
+.msg.lead .bubble { background: var(--pick); border-radius: 14px 4px 14px 14px; }
+.outcome { align-self: center; padding: 6px 18px; border-radius: 9px; font-size: 14px; font-weight: 700; background: color-mix(in srgb, currentColor 14%, transparent); }
+.route { margin: 0 0 6px; font-size: 13px; color: var(--soft); }
+.route b { color: var(--c); font-size: 14px; }
+.route span { margin-left: 12px; }
+.plain { white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .findings { margin-top: 26px; padding-top: 20px; border-top: 1px solid var(--grid); }
 .tally { display: flex; gap: 3px; margin: 12px 0 8px; }

@@ -38,6 +38,25 @@ class FindingsTest(unittest.TestCase):
         self.assertEqual(server.parse_findings(block(ROW, *bad))["bad"], len(bad))
 
 
+class AgyPromptTest(unittest.TestCase):
+    def prompt(self, content):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "conv" / ".system_generated" / "logs" / "transcript.jsonl"
+            path.parent.mkdir(parents=True)
+            path.write_text(json.dumps({"type": "USER_INPUT", "created_at": "2026-01-01T00:00:00Z",
+                                        "content": content}), encoding="utf-8")
+            return server.read_agy(path)[0]["prompt"]
+
+    def test_script_preamble_is_removed(self):
+        text = ("<USER_REQUEST>\n/plan Terminal commands are blocked in this session: x\n"
+                "Read-only task: do not edit y\n\n[ai-team-talk from=hermes to=agy turn=2]\nhi")
+        want = "[ai-team-talk from=hermes to=agy turn=2]\nhi"
+        self.assertEqual(self.prompt(text + "\n</USER_REQUEST>\nmore"), want)
+        cut = self.prompt(text + "\n<truncated 99 bytes>\nsystem text</PLAN>")
+        self.assertTrue(cut.startswith(want))
+        self.assertNotIn("system text", cut)
+
+
 class HttpTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

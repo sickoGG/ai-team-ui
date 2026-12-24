@@ -251,6 +251,15 @@ def read_claude(path):
     return b.runs
 
 
+def agy_request(text):
+    """The user's part of a logged message. The log cuts the middle out of a long one, closing tag included."""
+    m = re.search(r"<USER_REQUEST>(.*?)</USER_REQUEST>", text, re.S)
+    if m:
+        return m.group(1).strip()
+    m = re.search(r"<USER_REQUEST>(.*?)\n<truncated \d+ bytes>", text, re.S)
+    return m.group(1).strip() + "\n(log ของ Antigravity ตัดข้อความที่เหลือ)" if m else text.strip()
+
+
 def read_agy(path):
     b = Builder("agy", path.parents[2].name)
     usage = {}      # run id -> (usage rows, answers without usage)
@@ -260,8 +269,7 @@ def read_agy(path):
             b.set_model(d.get("model"))
         if kind == "USER_INPUT":
             b.model = d.get("model") or b.model
-            m = re.search(r"<USER_REQUEST>(.*?)</USER_REQUEST>", text, re.S)
-            b.prompt(t, BOILERPLATE.sub("", (m.group(1) if m else text).strip(), count=1))
+            b.prompt(t, BOILERPLATE.sub("", agy_request(text), count=1))
         elif kind == "PLANNER_RESPONSE":
             if b.cur:
                 rows = usage.setdefault(b.cur["id"], ([], []))

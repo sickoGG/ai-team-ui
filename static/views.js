@@ -1,5 +1,5 @@
 import { html, useLayoutEffect, useRef, useState } from "./vendor/htm-preact.js";
-import { BLOCK, ICON, MARK, MEMBER, NAME, ROLE, VERDICT, count, dayLabel, endOf, models, span, statusOf, tokenText, when } from "./format.js";
+import { BLOCK, ICON, LANES, MARK, MEMBER, NAME, ROLE, VERDICT, clock, count, dayLabel, endOf, models, span, statusOf, talkOf, tokenText, when } from "./format.js";
 import { copyText, markdown } from "./markdown.js";
 
 export function Chip({ run, runs, now }) {
@@ -60,39 +60,43 @@ function Findings({ findings }) {
   </div>`;
 }
 
-const expanded = new Set();     // run ids whose long answer the user opened
+const expanded = new Set();     // ids of the long texts the user opened
 
-function FoldedAnswer({ run }) {
+function Folded({ id, text, plain }) {
   const body = useRef(null);
-  const [open, setOpen] = useState(expanded.has(run.id));
+  const [open, setOpen] = useState(expanded.has(id));
   const [short, setShort] = useState(false);
   useLayoutEffect(() => {      // short answers need no button
     const n = body.current;
     if (!open) setShort(n.scrollHeight <= n.clientHeight + 2);
-  }, [run.answer, open]);
-  const set = value => { value ? expanded.add(run.id) : expanded.delete(run.id); setOpen(value); };
+  }, [text, open]);
+  const set = value => { value ? expanded.add(id) : expanded.delete(id); setOpen(value); };
   return html`<div>
     <div ref=${body} class=${"clamp" + (open ? "" : short ? " short" : " closed")}
-      onfocusin=${() => !short && set(true)}><${Markdown} src=${run.answer} /></div>
+      onfocusin=${() => !short && set(true)}>${plain ? html`<div class="plain">${text}</div>` : html`<${Markdown} src=${text} />`}</div>
     ${(open || !short) && html`<button type="button" class="more" aria-expanded=${open} onClick=${() => set(!open)}>${open ? "ย่อ" : "อ่านต่อ"}</button>`}
   </div>`;
+}
+
+function Steps({ run }) {
+  return run.steps.length > 0 && html`<details><summary>ขั้นตอน ${run.steps.length}</summary>
+    <ol>${run.steps.map((s, i) => html`<li key=${i}>${s.label + (s.error ? " (ไม่สำเร็จ)" : s.done ? "" : run.status === "running" ? " (กำลังทำ)" : "")}</li>`)}</ol></details>`;
 }
 
 function RunCard({ run, runs, isLead, now }) {
   const clean = run.findings && !run.findings.bad;      // a cleanly read findings block is shown as a table instead
   const answered = run.answer && run.status !== "running";
   return html`<section class=${"card " + run.agent} id=${"run-" + run.id}>
-    <header><${Badge} agent=${run.agent} /><h2>${NAME[run.agent]}</h2><span class="role">${[ROLE[run.agent], models(run)].filter(Boolean).join(", ")}</span>
+    <header><${Badge} agent=${run.agent} /><h2>${NAME[run.agent]}</h2><span class="role">${[talkOf(run) ? `ตอบ ${NAME[talkOf(run).peer]}` : ROLE[run.agent], models(run)].filter(Boolean).join(", ")}</span>
       <span class="state"><${Chip} run=${run} runs=${runs} now=${now} /><span>${span(endOf(run, now) - run.start)}</span></span></header>
     ${run.tokens && html`<p class="tokens" title="อ่านจาก log ของแต่ละ tool ตัวเลขเทียบข้าม tool ตรงๆ ไม่ได้">${tokenText(run.tokens)}</p>`}
     ${run.status === "running" && html`<p class="doing">${run.doing}</p>`}
     ${run.error && html`<p class="error">${run.error}</p>`}
-    ${answered && (isLead ? html`<${Markdown} src=${clean ? run.answer.replace(BLOCK, "") : run.answer} />` : html`<${FoldedAnswer} run=${run} />`)}
+    ${answered && (isLead ? html`<${Markdown} src=${clean ? run.answer.replace(BLOCK, "") : run.answer} />` : html`<${Folded} id=${run.id} text=${run.answer} />`)}
     ${answered && run.findings && html`<${Findings} findings=${run.findings} />`}
     ${answered && html`<button type="button" class="btn copy" onClick=${e => copyText(e.currentTarget, run.answer)}>คัดลอกคำตอบ</button>`}
     ${!answered && run.status === "stopped" && html`<p>ไม่มีคำตอบ งานถูกหยุดหรือปิดไปก่อน</p>`}
-    ${run.steps.length > 0 && html`<details><summary>ขั้นตอน ${run.steps.length}</summary>
-      <ol>${run.steps.map((s, i) => html`<li key=${i}>${s.label + (s.error ? " (ไม่สำเร็จ)" : s.done ? "" : run.status === "running" ? " (กำลังทำ)" : "")}</li>`)}</ol></details>`}
+    <${Steps} run=${run} />
     ${run.parent && html`<details><summary>โจทย์ที่ได้รับ</summary><pre class="received">${run.prompt}</pre></details>`}
   </section>`;
 }
@@ -110,7 +114,7 @@ export function reveal(id) {
 }
 
 /* Drawn from the job list first; tokens and the full prompt arrive with the details. */
-export function JobHead({ id, runs, all, now, ready, picked, onLatest }) {
+export function JobHead({ id, runs, all, now, ready, picked, onLatest, onReveal }) {
   const root = runs.find(r => r.id === id), team = runs.filter(r => r !== root);
   const used = runs.filter(r => r.tokens).map(r => r.tokens), sum = k => used.reduce((a, t) => a + t[k], 0);
   const partial = used.length < runs.length || used.some(t => t.note);
@@ -125,7 +129,7 @@ export function JobHead({ id, runs, all, now, ready, picked, onLatest }) {
       <dl class="facts">${facts.map(([name, value]) => html`<div key=${name}><dt>${name}</dt><dd>${value}</dd></div>`)}</dl>
       ${team.length > 0 && html`<div class="members" aria-label="ไปที่คำตอบของสมาชิก">${team.map(r => {
         const { kind, text } = statusOf(r, all, now);
-        return html`<button type="button" key=${r.id} class=${"member " + r.agent} disabled=${!ready} onClick=${() => reveal(r.id)}>
+        return html`<button type="button" key=${r.id} class=${"member " + r.agent} disabled=${!ready} onClick=${() => onReveal(r.id)}>
           <${Badge} agent=${r.agent} />${NAME[r.agent]} <span class=${"s-" + kind} title=${text}>${ICON[kind]}</span></button>`;
       })}</div>`}
   </section>`;
@@ -141,6 +145,59 @@ export function Detail({ id, runs, all, now }) {
     ${rounds(team).map(g => html`<div key=${g.key}><h3 class="section">${g.title}</h3>
       <div class="round">${g.list.map(r => html`<${RunCard} key=${r.id} run=${r} runs=${all} isLead=${false} now=${now} />`)}</div></div>`)}
   </article>`;
+}
+
+/* Every request and answer of a job as messages, oldest first. The lead writes on the right. */
+export function messages(root, runs) {
+  const list = runs.flatMap(r => {
+    const from = r === root ? "you" : root.agent, talk = r !== root && talkOf(r);
+    if (talk) return [{ id: r.id + "<", t: r.end, from: r.agent, to: talk.peer, text: r.status === "running" ? "" : r.answer, run: r, talk }];
+    return [{ id: r.id + ">", t: r.start, from, to: r.agent, text: r.prompt, run: r, ask: true },
+      { id: r.id + "<", t: r.end, from: r.agent, to: from, text: r.status === "running" ? "" : r.answer, run: r }];
+  });
+  const rank = m => m.run !== root ? 1 : m.ask ? 0 : 2;     // the job opens with its request and closes with its answer
+  list.sort((a, b) => rank(a) - rank(b) || a.t - b.t);
+  return list.flatMap((m, i) => {      // say how each talk ended, after its last turn
+    if (!m.talk || m.run.status === "running" || list.some((x, k) => k > i && x.talk && x.run.group === m.run.group)) return [m];
+    const before = list.slice(0, i).reverse().find(x => x.talk && x.run.group === m.run.group);
+    const agreed = m.run.status === "done" && m.talk.agree && Boolean(before && before.talk.agree);
+    if (!agreed && root.status === "running" && m.run.status === "done" && root.steps.some(s => s.sid === m.run.group && !s.done)) return [m];
+    return [m, { id: m.id + "end", end: true, agreed, run: m.run }];
+  });
+}
+
+function Message({ m, lead, runs, now }) {
+  if (m.end) return html`<li class=${"outcome " + (m.agreed ? "s-done" : "s-quiet")}>${m.agreed ? "✓ Hermes กับ Antigravity เห็นตรงกัน"
+    : m.run.status === "done" ? "ยังเห็นไม่ตรงกัน ส่งต่อให้ Claude ตัดสิน" : `${NAME[m.run.agent]} ตอบไม่ได้ ส่งต่อให้ Claude`}</li>`;
+  const { run } = m, { kind, text } = statusOf(run, runs, now);
+  const body = !m.ask && run.findings && !run.findings.bad ? m.text.replace(BLOCK, "") : m.text;     // the overview shows that block as a table
+  return html`<li class=${`msg ${m.from}${m.from === lead ? " lead" : ""}`} id=${m.ask || m.talk ? "run-" + run.id : undefined}>
+    <${Badge} agent=${m.from} />
+    <div class="bubble">
+      <p class="route"><b>${NAME[m.from]}</b> ถึง ${NAME[m.to]}<span>${m.ask || run.status !== "running" ? clock(m.t) : ""}${m.ask ? "" : ` ใช้เวลา ${span(endOf(run, now) - run.start)}`}</span>
+        ${m.talk && m.talk.agree != null && html`<span class=${m.talk.agree ? "s-done" : "s-quiet"}>${m.talk.agree ? "✓ เห็นด้วย" : "ยังไม่เห็นด้วย"}</span>`}</p>
+      ${m.text && html`<${Folded} id=${"chat:" + m.id} text=${body} plain=${m.ask} />`}
+      ${!m.ask && run.status === "running" && html`<p class=${"s-" + kind}>${kind === "quiet" ? text : run.doing}</p>`}
+      ${!m.ask && run.error && html`<p class="error">${run.error}</p>`}
+      ${!m.ask && !m.text && !run.error && run.status !== "running" && html`<p>ไม่มีคำตอบ งานถูกหยุดหรือปิดไปก่อน</p>`}
+      ${!m.ask && html`<${Steps} run=${run} />`}
+      ${m.text && html`<button type="button" class="btn copy" onClick=${e => copyText(e.currentTarget, m.text)}>คัดลอกข้อความ</button>`}
+    </div>
+  </li>`;
+}
+
+export function Chat({ id, runs, all, now, who, onWho }) {
+  const root = runs.find(r => r.id === id), team = runs.filter(r => r !== root);
+  const members = LANES.filter(([key]) => team.some(r => r.agent === key));
+  const only = members.some(([key]) => key === who) ? who : "all";
+  const list = messages(root, runs).filter(m => only === "all" || (m.run !== root && (m.end || m.from === only || m.to === only)));
+  return html`<section class="chat" aria-label="บทสนทนา">
+    ${members.length > 1 && html`<div class="seg" role="group" aria-label="เลือกคู่สนทนา">
+      ${[["all", "ทุกคน"], ...members].map(([key, name]) => html`<button type="button" key=${key} aria-pressed=${only === key}
+        onClick=${() => onWho(key)}>${name}</button>`)}</div>`}
+    ${!team.length && html`<p class="note">งานนี้ ${NAME[root.agent]} ทำเอง ไม่ได้คุยกับสมาชิกคนอื่น</p>`}
+    <ol>${list.map(m => html`<${Message} key=${m.id} m=${m} lead=${root.agent} runs=${all} now=${now} />`)}</ol>
+  </section>`;
 }
 
 export function Empty({ title, action, onAction }) {

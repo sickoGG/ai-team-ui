@@ -1,6 +1,6 @@
 export const LANES = [["claude", "Claude"], ["helper", "ผู้ช่วยของ Claude"], ["hermes", "Hermes"], ["agy", "Antigravity"]];
-export const NAME = Object.fromEntries(LANES);
-export const MARK = { claude: "C", helper: "ผ", hermes: "H", agy: "A" };
+export const NAME = { ...Object.fromEntries(LANES), you: "คุณ" };
+export const MARK = { claude: "C", helper: "ผ", hermes: "H", agy: "A", you: "ค" };
 export const ROLE = { claude: "คุมงาน เขียน code", helper: "วาง plan", hermes: "หา bug", agy: "design + security" };  // same roles as the ai-team skill
 export const STATE = { running: "กำลังทำ", done: "เสร็จ", failed: "พัง", stopped: "หยุดก่อนเสร็จ" };
 export const ICON = { running: "●", quiet: "…", done: "✓", failed: "✗", stopped: "■" };
@@ -32,6 +32,14 @@ function model(m) {
   return c ? c[1][0].toUpperCase() + c[1].slice(1) + " " + c[2].replace(/-/g, ".") : m || "";
 }
 export const models = r => r.models.map(model).join(" → ");
+
+/* A turn of `ai-team --talk`: the script puts who speaks to whom in the first line of the prompt. */
+export function talkOf(r) {
+  const m = /^\[ai-team-talk from=(hermes|agy) to=(hermes|agy) turn=(\d+)\]/.exec(r.prompt || r.title || "");
+  if (!m) return null;
+  const said = [...(r.answer || "").matchAll(/VERDICT:[* ]*(AGREE|DISAGREE)/gi)].pop();
+  return { peer: m[1], turn: +m[3], agree: said ? said[1].toUpperCase() === "AGREE" : null };
+}
 
 export const rootOf = r => r.parent || r.id;
 export const endOf = (r, now) => r.status === "running" ? now : r.end;

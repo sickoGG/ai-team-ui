@@ -1,6 +1,6 @@
 import { html, render, useEffect, useRef, useState } from "./vendor/htm-preact.js";
 import { LANES, STATE, inSession, rootOf, teamJobs, when } from "./format.js";
-import { Detail, Empty, JobHead, JobList, reveal } from "./views.js";
+import { Chat, Detail, Empty, JobHead, JobList, reveal } from "./views.js";
 import { Timeline } from "./timeline.js";
 
 const THEMES = { auto: "ธีม: ตามระบบ", light: "ธีม: สว่าง", dark: "ธีม: มืด" };
@@ -27,7 +27,7 @@ function useStored(key, fallback) {
 
 function fromHash() {
   const p = new URLSearchParams(location.hash.slice(1));
-  return { job: p.get("job"), days: DAYS.some(d => d[0] === p.get("days")) ? p.get("days") : "1" };
+  return { job: p.get("job"), view: p.get("view") === "chat" ? "chat" : "overview", days: DAYS.some(d => d[0] === p.get("days")) ? p.get("days") : "1" };
 }
 const start = fromHash();
 
@@ -69,6 +69,8 @@ function App() {
   const [loadingHistory, setLoadingHistory] = useState(start.days !== "1");
   const [session, setSession] = useState("");
   const [picked, setPicked] = useState(start.job);
+  const [tab, setTab] = useState(start.view);       // overview | chat
+  const [who, setWho] = useState("all");            // whose messages the chat shows
   const [status, setStatus] = useState("all");
   const [team, setTeam] = useStored("team", "1");
   const [range, setRange] = useStored("range", "job");
@@ -195,9 +197,10 @@ function App() {
     const p = new URLSearchParams();
     if (picked) p.set("job", picked);
     if (days !== "1") p.set("days", days);
+    if (tab === "chat") p.set("view", tab);
     const hash = p.toString();
     history.replaceState(null, "", hash ? "#" + hash : location.pathname);
-  }, [picked, days]);
+  }, [picked, days, tab]);
 
   const key = current && JSON.stringify([current, days, runs.filter(r => rootOf(r) === current).map(r => [r.id, r.status, r.end, r.doing])]);
   useEffect(() => {      // fetch the job again only when it changed; a failed fetch is retried on the next poll
@@ -221,6 +224,10 @@ function App() {
     setPicked(id);
     setDetailError("");
     if (main.current && (innerWidth <= 760 || main.current.getBoundingClientRect().top < 0)) main.current.scrollIntoView();
+  }
+  function show(run) {
+    setWho("all");      // the chat may be hiding this member
+    setTimeout(() => reveal(run));
   }
   function pickBar(id, run) {     // a team bar of the open job leads to that member's answer
     if (id === current && run !== id) reveal(run);
@@ -311,10 +318,14 @@ function App() {
       </nav>
       <main class="detail" ref=${main}>
         ${headRuns.length > 0 && html`<${JobHead} id=${current} runs=${headRuns} all=${full.runs} now=${now} ready=${Boolean(shown)}
-          picked=${Boolean(chosen)} onLatest=${() => pick(null)} />`}
-        ${data && html`<${Timeline} open=${timeline === "1"} onToggle=${() => setTimeline(timeline === "1" ? "0" : "1")}
+          picked=${Boolean(chosen)} onLatest=${() => pick(null)} onReveal=${show} />
+          <div class="seg tabs" role="group" aria-label="มุมมอง">
+            ${[["overview", "ภาพรวม"], ["chat", "บทสนทนา"]].map(([v, text]) => html`<button type="button" key=${v} aria-pressed=${tab === v}
+              onClick=${() => setTab(v)}>${text}</button>`)}</div>`}
+        ${data && (tab === "overview" || !headRuns.length) && html`<${Timeline} open=${timeline === "1"} onToggle=${() => setTimeline(timeline === "1" ? "0" : "1")}
       range=${range} onRange=${setRange} runs=${runs} all=${full.runs} current=${current} now=${now} onPick=${pickBar} />`}
-        ${shown ? html`<${Detail} key=${shown.id} id=${shown.id} runs=${shown.runs} all=${full.runs} now=${now} />`
+        ${shown && tab === "chat" ? html`<${Chat} key=${shown.id} id=${shown.id} runs=${shown.runs} all=${full.runs} now=${now} who=${who} onWho=${setWho} />`
+          : shown ? html`<${Detail} key=${shown.id} id=${shown.id} runs=${shown.runs} all=${full.runs} now=${now} />`
           : !data || current ? html`<div class="panel loading" role="status">กำลังโหลด</div>`
           : html`<${Empty} title=${query ? "ไม่พบงานที่ค้นหา" : jobs.length ? "ไม่มีงานในตัวกรองนี้" : "ยังไม่มีงานให้แสดง"}
               action=${filtered ? "ล้างตัวกรอง แสดงทุกงาน" : ""} onAction=${reset} />`}
