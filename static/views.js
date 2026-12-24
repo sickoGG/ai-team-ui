@@ -1,11 +1,13 @@
 import { html, useLayoutEffect, useRef, useState } from "./vendor/htm-preact.js";
-import { BLOCK, ICON, MEMBER, NAME, ROLE, VERDICT, dayLabel, endOf, models, span, statusOf, tokenText, when } from "./format.js";
+import { BLOCK, ICON, MARK, MEMBER, NAME, ROLE, VERDICT, count, dayLabel, endOf, models, span, statusOf, tokenText, when } from "./format.js";
 import { copyText, markdown } from "./markdown.js";
 
 export function Chip({ run, runs, now }) {
   const { kind, text } = statusOf(run, runs, now);
   return html`<span class=${"chip s-" + kind}>${ICON[kind]} ${text}</span>`;
 }
+
+export const Badge = ({ agent }) => html`<i class=${"badge " + agent} title=${NAME[agent]} aria-hidden="true">${MARK[agent]}</i>`;
 
 /* The container has no Preact children, so the Markdown renderer owns everything inside it. */
 function Markdown({ src }) {
@@ -29,7 +31,7 @@ export function JobList({ jobs, all, runs, current, now, onPick }) {
         <span class="name">${r.title}</span>
         <span class="meta"><${Chip} run=${r} runs=${all} now=${now} /><span>${when(r.start)}</span>
           <span>${span(endOf(r, now) - r.start)}</span>
-          <span class="who">${who.map(a => html`<i key=${a} class=${"dot " + a} title=${NAME[a]}></i>`)}</span></span>
+          <span class="who">${who.map(a => html`<${Badge} key=${a} agent=${a} />`)}</span></span>
       </button>
     </li>`;
   })}</ol>`;
@@ -41,7 +43,12 @@ function Findings({ findings }) {
     return mine.length ? `${name} ${mine.length} (แก้ ${mine.filter(x => x.verdict === "fixed").length})` : null;
   }).filter(Boolean);
   return html`<div class="findings">
-    <h3 class="section">Finding จาก review: ${findings.rows.length ? by.join(", ") : "ไม่พบ"}</h3>
+    <h3>Finding จาก review</h3>
+    <p class="tokens">${findings.rows.length ? by.join(", ") : "ไม่พบปัญหา"}</p>
+    ${findings.rows.length > 0 && html`<div class="tally">${Object.entries(VERDICT).map(([key, name]) => {
+      const n = findings.rows.filter(x => x.verdict === key).length;
+      return n > 0 && html`<span key=${key} class=${"v-" + key} style=${{ flexGrow: n }}>${name} ${n}</span>`;
+    })}</div>`}
     ${findings.rows.length > 0 && html`<div class="scroll" tabindex="0"><table>
       <thead><tr>${["ใครพบ", "ตำแหน่ง", "ปัญหา", "ผล", "เหตุผล"].map(h => html`<th key=${h}>${h}</th>`)}</tr></thead>
       <tbody>${findings.rows.map((x, i) => html`<tr key=${i}>
@@ -75,7 +82,7 @@ function RunCard({ run, runs, isLead, now }) {
   const clean = run.findings && !run.findings.bad;      // a cleanly read findings block is shown as a table instead
   const answered = run.answer && run.status !== "running";
   return html`<section class=${"card " + run.agent} id=${"run-" + run.id}>
-    <header><i class="dot"></i><h2>${NAME[run.agent]}</h2><span class="role">${[ROLE[run.agent], models(run)].filter(Boolean).join(" · ")}</span>
+    <header><${Badge} agent=${run.agent} /><h2>${NAME[run.agent]}</h2><span class="role">${[ROLE[run.agent], models(run)].filter(Boolean).join(", ")}</span>
       <span class="state"><${Chip} run=${run} runs=${runs} now=${now} /><span>${span(endOf(run, now) - run.start)}</span></span></header>
     ${run.tokens && html`<p class="tokens" title="อ่านจาก log ของแต่ละ tool ตัวเลขเทียบข้าม tool ตรงๆ ไม่ได้">${tokenText(run.tokens)}</p>`}
     ${run.status === "running" && html`<p class="doing">${run.doing}</p>`}
@@ -97,31 +104,37 @@ function rounds(team) {
   return [...groups].map(([key, list]) => ({ key, list, title: list.every(r => r.agent === "helper") ? "ผู้ช่วยของ Claude" : `ปรึกษาทีม รอบ ${++n}` }));
 }
 
-function reveal(id) {
+export function reveal(id) {
   const card = document.getElementById("run-" + id);
   if (card) card.scrollIntoView({ block: "start" });
 }
 
-export function Detail({ id, runs, all, now, picked, onLatest }) {
-  const root = runs.find(r => r.id === id), team = runs.filter(r => r !== root), running = root.status === "running";
+/* Drawn from the job list first; tokens and the full prompt arrive with the details. */
+export function JobHead({ id, runs, all, now, ready, picked, onLatest }) {
+  const root = runs.find(r => r.id === id), team = runs.filter(r => r !== root);
   const used = runs.filter(r => r.tokens).map(r => r.tokens), sum = k => used.reduce((a, t) => a + t[k], 0);
-  const total = used.length > 0 && tokenText({ input: sum("input"), cache: sum("cache"), output: sum("output"),
-    note: used.length < runs.length || used.some(t => t.note) ? "ไม่ครบ" : "" });
-  const unsummed = !running && !root.findings && team.some(r => r.agent === "hermes" || r.agent === "agy");
-  return html`<article>
-    <div class="panel job-summary">
-      <div class="ask" tabindex="0">${root.prompt}</div>
-      <p class="where"><${Chip} run=${root} runs=${all} now=${now} />
-        <span>รวม ${span(Math.max(...runs.map(r => endOf(r, now))) - root.start)}</span>
-        <span>${[root.project, "เริ่ม " + when(root.start)].filter(Boolean).join(", ")}</span>
-        ${total && html`<span>${total}</span>`}</p>
+  const partial = used.length < runs.length || used.some(t => t.note);
+  const facts = [["Project", root.project], ["เริ่ม", when(root.start)],
+    ["ใช้เวลา", span(Math.max(...runs.map(r => endOf(r, now))) - root.start)],
+    ...(used.length ? [["Token เข้า", count(sum("input"))], ["จาก cache", count(sum("cache"))],
+      ["Token ออก", count(sum("output")) + (partial ? " (ไม่ครบ)" : "")]] : [])].filter(f => f[1]);
+  return html`<section class="jobHead" aria-label="งานที่เลือก">
+      <div class="headRow"><${Chip} run=${root} runs=${all} now=${now} />
+        ${picked && html`<button type="button" class="btn" onClick=${onLatest}>กลับไปงานล่าสุด (Esc)</button>`}</div>
+      <h2 class="ask" tabindex="0">${root.prompt || root.title}</h2>
+      <dl class="facts">${facts.map(([name, value]) => html`<div key=${name}><dt>${name}</dt><dd>${value}</dd></div>`)}</dl>
       ${team.length > 0 && html`<div class="members" aria-label="ไปที่คำตอบของสมาชิก">${team.map(r => {
         const { kind, text } = statusOf(r, all, now);
-        return html`<button type="button" key=${r.id} class=${"member " + r.agent} onClick=${() => reveal(r.id)}>
-          <i class="dot"></i>${NAME[r.agent]} <span class=${"s-" + kind} title=${text}>${ICON[kind]}</span></button>`;
+        return html`<button type="button" key=${r.id} class=${"member " + r.agent} disabled=${!ready} onClick=${() => reveal(r.id)}>
+          <${Badge} agent=${r.agent} />${NAME[r.agent]} <span class=${"s-" + kind} title=${text}>${ICON[kind]}</span></button>`;
       })}</div>`}
-      ${picked && html`<button type="button" class="btn latest" onClick=${onLatest}>กลับไปงานล่าสุด (Esc)</button>`}
-    </div>
+  </section>`;
+}
+
+export function Detail({ id, runs, all, now }) {
+  const root = runs.find(r => r.id === id), team = runs.filter(r => r !== root), running = root.status === "running";
+  const unsummed = !running && !root.findings && team.some(r => r.agent === "hermes" || r.agent === "agy");
+  return html`<article>
     <h3 class="section">${running ? "Claude กำลังทำ" : "ผลลัพธ์จาก Claude"}</h3>
     <${RunCard} key=${root.id} run=${root} runs=${all} isLead=${true} now=${now} />
     ${unsummed && html`<p class="tokens">งานนี้ไม่มีสรุป finding</p>`}

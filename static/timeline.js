@@ -1,6 +1,6 @@
 import { html, useLayoutEffect, useRef, useState } from "./vendor/htm-preact.js";
-import { LANES, NAME, ROLE, clock, endOf, models, rootOf, span, statusOf } from "./format.js";
-import { Chip } from "./views.js";
+import { ICON, LANES, NAME, ROLE, clock, endOf, models, rootOf, span, statusOf } from "./format.js";
+import { Badge } from "./views.js";
 
 const STEPS = [60, 120, 300, 600, 900, 1800, 3600, 7200, 14400, 21600];     // axis tick spacing, seconds
 const RANGES = [["job", "งานนี้"], ["30", "30 นาที"], ["180", "3 ชม."], ["1440", "24 ชม."]];
@@ -23,35 +23,44 @@ function Graph({ runs, all, current, range, now, onPick }) {
     watcher.observe(box.current);
     return () => watcher.disconnect();
   }, []);
-  const narrow = W < 700, left = narrow ? 0 : 260;
+  const narrow = W < 600, left = narrow ? 0 : 190;
   const [t0, t1] = graphWindow(runs, current, range, now);
   const x = t => left + (t - t0) / (t1 - t0) * (W - left);
-  const pos = {}, bars = [], labels = [];
-  let y = 6;
+  const pos = {}, tracks = [], bars = [], labels = [];
+  let y = 0;
   for (const [key, name] of W ? LANES : []) {
-    const mine = runs.filter(r => r.agent === key), rows = [];
-    const top = y, barTop = y + (narrow ? 46 : 4);
+    const mine = runs.filter(r => r.agent === key), rows = [], placed = [];
     for (const r of mine.filter(r => endOf(r, now) > t0 && r.start < t1)) {
       const a = Math.min(W - 5, Math.max(left, x(r.start))), w = Math.max(5, Math.min(W, x(endOf(r, now))) - a);
       let k = rows.findIndex(e => e + 2 < a);
       if (k < 0) k = rows.length;
       rows[k] = a + w;
-      pos[r.id] = { x: a, y: barTop + k * 18 };
-      const title = `${NAME[key]} (${ROLE[key]}): ${r.title.slice(0, 120)} (${models(r)} ${statusOf(r, all, now).text}, ${span(endOf(r, now) - r.start)})`;
+      placed.push({ r, a, w, k });
+    }
+    const H = rows.length > 2 ? 12 : 22, pitch = H + 4;      // crowded lanes get thinner bars
+    const top = y, trackTop = top + (narrow ? 42 : 0), trackH = Math.max(narrow ? 34 : 46, rows.length * pitch + 12);
+    const barTop = trackTop + (trackH - rows.length * pitch + 4) / 2;
+    tracks.push(html`<rect key=${"t" + key} class="track" x=${left} y=${trackTop} width=${W - left} height=${trackH} rx="6" />`);
+    for (const { r, a, w, k } of placed) {
+      const by = barTop + k * pitch, mineNow = rootOf(r) === current, length = span(endOf(r, now) - r.start);
+      pos[r.id] = { x: a, y: by, h: H };
+      const title = `${NAME[key]} (${ROLE[key]}): ${r.title.slice(0, 120)} (${models(r)} ${statusOf(r, all, now).text}, ${length})`;
       // A changing tooltip text closes the tooltip, so the hovered bar keeps the text it had.
       const shown = frozen.current && frozen.current.id === r.id ? frozen.current.title : title;
-      bars.push(html`<rect key=${r.id} x=${a} y=${barTop + k * 18} width=${w} height="14" rx="4" data-id=${rootOf(r)}
-        class=${`${key} ${r.status}${rootOf(r) === current ? "" : " dim"}`}
+      bars.push(html`<rect key=${r.id} x=${a} y=${by} width=${w} height=${H} rx=${Math.min(5, w / 3)} data-id=${rootOf(r)} data-run=${r.id}
+        class=${`bar ${key} ${r.status}${mineNow ? "" : " dim"}`}
         onPointerEnter=${() => { frozen.current = { id: r.id, title }; }}
         onPointerLeave=${() => { frozen.current = null; }}><title>${shown}</title></rect>`);
+      if (mineNow && H > 20 && w > 100) bars.push(html`<text key=${"d" + r.id} class=${`length ${key} ${r.status}`} x=${a + 9} y=${by + 15}>${length}</text>`);
     }
-    y = Math.max(barTop + rows.length * 18, top + 44) + 6;
+    y = trackTop + trackH + 6;
     const busy = mine.filter(r => r.status === "running"), shownRun = busy[busy.length - 1] || mine[mine.length - 1];
-    labels.push(html`<div key=${key} class=${"lane " + key} style=${{ top: top + "px", width: (narrow ? W : left - 20) + "px" }}>
-      <div class="head"><i class="dot"></i><b>${name}</b>${shownRun && html`<${Chip} run=${shownRun} runs=${all} now=${now} />`}</div>
-      <span class=${"sub" + (busy.length ? " busy" : "")}>${busy.length
-        ? `${shownRun.doing}, ${span(now - shownRun.start)}${busy.length > 1 ? ` (อีก ${busy.length - 1} งาน)` : ""}`
-        : shownRun ? `ล่าสุด ${clock(shownRun.end)}` : "ยังไม่มีงาน"}</span>
+    const state = shownRun && statusOf(shownRun, all, now);
+    labels.push(html`<div key=${key} class=${"lane " + key} style=${{ top: top + "px", width: (narrow ? W : left - 14) + "px" }}>
+      <${Badge} agent=${key} /><div><b>${name}</b>
+      <span class=${"sub" + (state ? " s-" + state.kind : "")}>${busy.length
+        ? `${state.kind === "quiet" ? state.text : shownRun.doing}, ${span(now - shownRun.start)}${busy.length > 1 ? ` (อีก ${busy.length - 1} งาน)` : ""}`
+        : shownRun ? `${ICON[state.kind]} ${state.text} ${clock(shownRun.end)}` : "ยังไม่มีงาน"}</span></div>
     </div>`);
   }
   const want = (t1 - t0) / (narrow ? 3 : 6), step = STEPS.find(v => v >= want) || STEPS[STEPS.length - 1];
@@ -59,10 +68,11 @@ function Graph({ runs, all, current, range, now, onPick }) {
   for (let t = Math.ceil(t0 / step) * step; W && t < t1; t += step) ticks.push(t);
   const handoffs = runs.filter(r => r.parent === current && pos[r.parent] && pos[r.id]);   // hand-offs of the selected job
   return html`<div class="graph" ref=${box}>
-    <svg height=${y + 18} onPointerDown=${e => e.target.dataset.id && onPick(e.target.dataset.id)}>
+    <svg height=${y + 18} onPointerDown=${e => e.target.dataset.id && onPick(e.target.dataset.id, e.target.dataset.run)}>
+      ${tracks}
       ${ticks.map(t => html`<line key=${"l" + t} class="tick" x1=${x(t)} x2=${x(t)} y1="0" y2=${y} />`)}
       ${ticks.filter(t => x(t) < W - 36).map(t => html`<text key=${"t" + t} x=${x(t) + 4} y=${y + 12}>${clock(t)}</text>`)}
-      ${handoffs.map(r => html`<path key=${"p" + r.id} d=${`M${pos[r.id].x + 1} ${pos[r.parent].y + 14}V${pos[r.id].y}`} />`)}
+      ${handoffs.map(r => html`<path key=${"p" + r.id} d=${`M${pos[r.id].x + 1} ${pos[r.parent].y + pos[r.parent].h}V${pos[r.id].y + 6}`} />`)}
       ${bars}
     </svg>
     ${labels}
@@ -70,7 +80,7 @@ function Graph({ runs, all, current, range, now, onPick }) {
 }
 
 export function Timeline({ open, onToggle, range, onRange, ...graph }) {
-  return html`<section class="panel timeline" aria-label="Timeline">
+  return html`<section class="timeline" aria-label="Timeline">
     <div class="panelHead">
       <button type="button" class="toggle" aria-expanded=${open} onClick=${onToggle}>${open ? "▾" : "▸"} Timeline</button>
       ${open && html`<fieldset class="seg" aria-label="ช่วงเวลาในกราฟ">
@@ -79,6 +89,6 @@ export function Timeline({ open, onToggle, range, onRange, ...graph }) {
       </fieldset>`}
     </div>
     ${open && html`<${Graph} range=${range} ...${graph} />`}
-    ${open && html`<div class="legend">แท่งทึบ = กำลังทำ/เสร็จ · แท่งกลวง = พัง/หยุด · แท่งจาง = งานอื่น</div>`}
+    ${open && html`<div class="legend"><span><i class="key"></i>กำลังทำหรือเสร็จ</span><span><i class="key hollow"></i>พังหรือหยุด</span><span><i class="key faint"></i>งานอื่น</span></div>`}
   </section>`;
 }

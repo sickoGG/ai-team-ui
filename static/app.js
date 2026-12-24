@@ -1,6 +1,6 @@
 import { html, render, useEffect, useRef, useState } from "./vendor/htm-preact.js";
 import { LANES, STATE, inSession, rootOf, teamJobs, when } from "./format.js";
-import { Detail, Empty, JobList } from "./views.js";
+import { Detail, Empty, JobHead, JobList, reveal } from "./views.js";
 import { Timeline } from "./timeline.js";
 
 const THEMES = { auto: "ธีม: ตามระบบ", light: "ธีม: สว่าง", dark: "ธีม: มืด" };
@@ -222,6 +222,10 @@ function App() {
     setDetailError("");
     if (main.current && (innerWidth <= 760 || main.current.getBoundingClientRect().top < 0)) main.current.scrollIntoView();
   }
+  function pickBar(id, run) {     // a team bar of the open job leads to that member's answer
+    if (id === current && run !== id) reveal(run);
+    else pick(id);
+  }
   function step(by) {
     if (!listed.length) return;
     const at = listed.findIndex(r => r.id === current);
@@ -267,6 +271,7 @@ function App() {
   const busy = LANES.filter(([k]) => runs.some(r => r.agent === k && r.status === "running")).map(l => l[1]);
   const problems = data && data.problems.length ? "อ่าน log ไม่ได้บางส่วน: " + data.problems.join(", ") : "";
   const shown = detail && detail.id === current ? detail : null;
+  const headRuns = shown ? shown.runs : runs.some(r => r.id === current) ? runs.filter(r => rootOf(r) === current) : [];
   const filtered = status !== "all" || Boolean(query) || team === "1" || session !== "*";
   const count = value => value === "all" ? jobs.length : jobs.filter(r => r.status === value).length;
 
@@ -278,11 +283,14 @@ function App() {
       <button type="button" class="btn" onClick=${() => setTheme(theme === "auto" ? "light" : theme === "light" ? "dark" : "auto")}>${THEMES[theme] || THEMES.auto}</button>
     </header>
     ${(failure || detailError || problems) && html`<div class="alert" role="alert">${failure || detailError || problems}</div>`}
-    ${data && html`<${Timeline} open=${timeline === "1"} onToggle=${() => setTimeline(timeline === "1" ? "0" : "1")}
-      range=${range} onRange=${setRange} runs=${runs} all=${full.runs} current=${current} now=${now} onPick=${pick} />`}
     <div class="main">
-      <nav class="panel side" aria-label="รายการงาน">
+      <nav class="side" aria-label="รายการงาน">
         <div class="filters">
+          <form class="row" onSubmit=${e => { e.preventDefault(); loadHistory(days, typed, false); }}>
+            <input ref=${search} type="search" placeholder="ค้นในโจทย์และคำตอบ ( / )" aria-label="ค้นหา" value=${typed}
+              onInput=${e => { setTyped(e.target.value); if (!e.target.value && query) loadHistory(days, "", false); }} />
+            <button class="btn">ค้นหา</button>
+          </form>
           <${SessionSelect} runs=${full ? full.runs : []} value=${session} onChange=${v => { setSession(v); setPicked(null); }} />
           <div class="row">
             <select aria-label="ย้อนหลัง" value=${days} onChange=${e => { setDays(e.target.value); loadHistory(e.target.value, typed, false); }}>
@@ -290,11 +298,6 @@ function App() {
             </select>
             <button type="button" class="btn" onClick=${() => loadHistory(days, typed, false)}>โหลดใหม่</button>
           </div>
-          <form class="row" onSubmit=${e => { e.preventDefault(); loadHistory(days, typed, false); }}>
-            <input ref=${search} type="search" placeholder="ค้นในโจทย์และคำตอบ ( / )" aria-label="ค้นหา" value=${typed}
-              onInput=${e => { setTyped(e.target.value); if (!e.target.value && query) loadHistory(days, "", false); }} />
-            <button class="btn">ค้นหา</button>
-          </form>
           ${note && html`<div class="note" role="status">${note}</div>`}
           <div class="seg wide" role="group" aria-label="กรองตามสถานะ">
             ${FILTERS.map(([v, text]) => html`<button type="button" key=${v} aria-pressed=${status === v}
@@ -307,7 +310,11 @@ function App() {
         <p class="hint">j / k เลื่อนงาน · Esc กลับงานล่าสุด</p>
       </nav>
       <main class="detail" ref=${main}>
-        ${shown ? html`<${Detail} key=${shown.id} id=${shown.id} runs=${shown.runs} all=${full.runs} now=${now} picked=${Boolean(chosen)} onLatest=${() => pick(null)} />`
+        ${headRuns.length > 0 && html`<${JobHead} id=${current} runs=${headRuns} all=${full.runs} now=${now} ready=${Boolean(shown)}
+          picked=${Boolean(chosen)} onLatest=${() => pick(null)} />`}
+        ${data && html`<${Timeline} open=${timeline === "1"} onToggle=${() => setTimeline(timeline === "1" ? "0" : "1")}
+      range=${range} onRange=${setRange} runs=${runs} all=${full.runs} current=${current} now=${now} onPick=${pickBar} />`}
+        ${shown ? html`<${Detail} key=${shown.id} id=${shown.id} runs=${shown.runs} all=${full.runs} now=${now} />`
           : !data || current ? html`<div class="panel loading" role="status">กำลังโหลด</div>`
           : html`<${Empty} title=${query ? "ไม่พบงานที่ค้นหา" : jobs.length ? "ไม่มีงานในตัวกรองนี้" : "ยังไม่มีงานให้แสดง"}
               action=${filtered ? "ล้างตัวกรอง แสดงทุกงาน" : ""} onAction=${reset} />`}
