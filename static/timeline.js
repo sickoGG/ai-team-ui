@@ -1,5 +1,5 @@
 import { html, useLayoutEffect, useRef, useState } from "./vendor/htm-preact.js";
-import { ICON, LANES, NAME, ROLE, clock, endOf, models, rootOf, span, statusOf } from "./format.js";
+import { FACES, ICON, LANES, NAME, ROLE, clock, endOf, faceOf, models, rootOf, span, statusOf } from "./format.js";
 import { Badge } from "./views.js";
 
 const STEPS = [60, 120, 300, 600, 900, 1800, 3600, 7200, 14400, 21600];     // axis tick spacing, seconds
@@ -28,8 +28,12 @@ function Graph({ runs, all, current, range, now, onPick }) {
   const x = t => left + (t - t0) / (t1 - t0) * (W - left);
   const pos = {}, tracks = [], bars = [], labels = [];
   let y = 0;
-  for (const [key, name] of W ? LANES : []) {
-    const mine = runs.filter(r => r.agent === key), rows = [], placed = [];
+  // "This job" has one lane per member that took part; the wider ranges always have the four agents.
+  const job = range === "job" && runs.some(r => r.id === current) ? new Set(runs.filter(r => rootOf(r) === current).map(faceOf)) : null;
+  const lanes = job ? FACES.filter(([key]) => job.has(key)) : LANES;
+  const laneOf = r => job && job.has(faceOf(r)) ? faceOf(r) : r.agent;
+  for (const [key, name] of W ? lanes : []) {
+    const mine = runs.filter(r => laneOf(r) === key), rows = [], placed = [];
     for (const r of mine.filter(r => endOf(r, now) > t0 && r.start < t1)) {
       const a = Math.min(W - 5, Math.max(left, x(r.start))), w = Math.max(5, Math.min(W, x(endOf(r, now))) - a);
       let k = rows.findIndex(e => e + 2 < a);
@@ -54,7 +58,8 @@ function Graph({ runs, all, current, range, now, onPick }) {
       if (mineNow && H > 20 && w > 100) bars.push(html`<text key=${"d" + r.id} class=${`length ${key} ${r.status}`} x=${a + 9} y=${by + 15}>${length}</text>`);
     }
     y = trackTop + trackH + 6;
-    const busy = mine.filter(r => r.status === "running"), shownRun = busy[busy.length - 1] || mine[mine.length - 1];
+    const own = job ? mine.filter(r => rootOf(r) === current) : mine;      // another job's status would mislead here
+    const busy = own.filter(r => r.status === "running"), shownRun = busy[busy.length - 1] || own[own.length - 1];
     const state = shownRun && statusOf(shownRun, all, now);
     labels.push(html`<div key=${key} class=${"lane " + key} style=${{ top: top + "px", width: (narrow ? W : left - 14) + "px" }}>
       <${Badge} agent=${key} /><div><b>${name}</b>

@@ -1,7 +1,10 @@
 export const LANES = [["claude", "Claude"], ["helper", "ผู้ช่วยของ Claude"], ["hermes", "Hermes"], ["agy", "Antigravity"]];
-export const NAME = { ...Object.fromEntries(LANES), you: "คุณ" };
-export const MARK = { claude: "C", helper: "ผ", hermes: "H", agy: "A", you: "ค" };
-export const ROLE = { claude: "คุมงาน เขียน code", helper: "วาง plan", hermes: "หา bug", agy: "design + security" };  // same roles as the ai-team skill
+const SPECIALISTS = [["scout", "Scout"], ["bugs", "Bugs"], ["tests", "Tests"], ["design", "Design"]];
+export const FACES = [...LANES, ...SPECIALISTS];
+export const NAME = { ...Object.fromEntries(FACES), you: "คุณ" };
+export const MARK = { claude: "C", helper: "ผ", hermes: "H", agy: "A", you: "ค", scout: "S", bugs: "B", tests: "T", design: "D" };
+export const ROLE = { claude: "คุมงาน เขียน code", helper: "วาง plan", hermes: "หา bug", agy: "design + security",
+  scout: "สำรวจ code", bugs: "หา bug", tests: "หา test ที่ขาด", design: "design + security" };  // same roles as the ai-team skill
 export const STATE = { running: "กำลังทำ", done: "เสร็จ", failed: "พัง", stopped: "หยุดก่อนเสร็จ" };
 export const ICON = { running: "●", quiet: "…", done: "✓", failed: "✗", stopped: "■" };
 export const VERDICT = { fixed: "แก้แล้ว", rejected: "ตัดทิ้ง", open: "ยังเปิด" };
@@ -41,6 +44,13 @@ export function talkOf(r) {
   return { peer: m[1], turn: +m[3], agree: said ? said[1].toUpperCase() === "AGREE" : null };
 }
 
+/* Who a run is on screen: a specialist of `ai-team --roles` (named in the first line of its prompt), else its agent. */
+export function faceOf(r) {
+  const m = /^\[ai-team-role ([a-z]+)\]/.exec(r.prompt || r.title || "");
+  return m && SPECIALISTS.some(([key]) => key === m[1]) ? m[1] : r.agent;
+}
+
+export const promptOf = r => (r.prompt || r.title).replace(/^\[ai-team-[^\]\n]*\]\n/, "");     // without the line meant for the dashboard
 export const rootOf = r => r.parent || r.id;
 export const endOf = (r, now) => r.status === "running" ? now : r.end;
 

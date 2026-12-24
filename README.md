@@ -52,11 +52,12 @@ Dashboard ไม่ส่งข้อมูลออกนอกเครื่�
 - เลือกดู session ทีมล่าสุด, ทุก session หรือ session ใดก็ได้ตาม project
 - ดูย้อนหลัง 24 ชั่วโมง / 7 / 30 / 90 วัน และค้นในโจทย์กับคำตอบสุดท้าย (แสดงไม่เกิน 500 งานล่าสุด)
 - แท็บ "บทสนทนา" ในแต่ละงาน: ข้อความที่ Claude ส่งให้สมาชิกและที่ตอบกลับ เรียงตามเวลา เลือกดูทีละคนได้ ถ้าใช้ `ai-team --talk` จะเห็น Hermes กับ Antigravity ตอบกันเองด้วย
+- ผู้เชี่ยวชาญจาก `ai-team --roles` (Scout, Bugs, Tests, Design) แยกการ์ด token, เลนใน timeline และชื่อในแชต สีเดียวกัน = รันผ่าน tool เดียวกัน
 - ปุ่มคัดลอกคำตอบ (ได้ markdown ดิบ)
-- จำนวน token ต่อ agent และรวมต่องาน
+- จำนวน token ต่อ agent แบบ realtime (อัปเดตทุกขั้นตอนที่ agent ทำเสร็จ) และรวมต่องาน
 - ตารางสรุป finding จาก review
 - รายการงานแบ่งตามวัน กรองตามสถานะ (ทั้งหมด / กำลังทำ / พัง)
-- ปุ่มชื่อสมาชิกใต้โจทย์ หรือแท่งของสมาชิกใน timeline กระโดดไปคำตอบของคนนั้น, ปุ่มคัดลอกใน code block
+- การ์ด token ของสมาชิกใต้โจทย์ หรือแท่งของสมาชิกใน timeline กระโดดไปคำตอบของคนนั้น, ปุ่มคัดลอกใน code block
 - ธีมตามระบบ / สว่าง / มืด, ย่อ timeline ได้
 - URL จำงานที่เลือกและช่วงย้อนหลัง (reload แล้วอยู่ที่เดิม)
 
@@ -89,6 +90,68 @@ Dashboard ไม่ส่งข้อมูลออกนอกเครื่�
 | `verdict` | `fixed`, `rejected` (ต้องมี `reason`), `open` (รายงานอย่างเดียว ยังไม่แก้) |
 
 Block ว่าง = review แล้วไม่พบอะไร งานเก่าที่ไม่มี block จะไม่มีตาราง
+
+## ทีมทำงานยังไง
+
+Dashboard นี้ดูงานของคำสั่ง `/ai-team` ใน Claude Code โดย Claude เป็นหัวหน้าและเป็นตัวเดียวที่แก้ไฟล์ ตัวอื่นอ่านแล้วให้ความเห็น
+
+| ป้าย | ใคร | Model | หน้าที่ |
+|---|---|---|---|
+| C | Claude | Opus | คุมงาน เขียน code รัน test ตรวจ finding และตัดสิน |
+| ผ | Planner (ผู้ช่วยของ Claude) | Sonnet | วางแผน |
+| H | Hermes | GPT-6 luna (Helix) | ตอบคำถาม ถกกับ Antigravity ตรวจแผนของงานใหญ่ |
+| A | Antigravity | Gemini | ตอบคำถาม ถกกับ Hermes |
+| S | Scout | DeepSeek V4.1 Flash (Helix) | สำรวจ code ก่อนวางแผน |
+| B | Bugs | GPT-6 luna (Helix) | หา logic error, edge case |
+| T | Tests | DeepSeek V4.1 Flash (Helix) | หากรณีที่ test ไม่ครอบคลุม |
+| D | Design | Antigravity (Gemini) | Security, contract, ความซับซ้อนเกินจำเป็น |
+
+### ขั้นตอนตามชนิดของงาน
+
+| งาน | ขั้นตอน |
+|---|---|
+| ถามหรือช่วยตัดสินใจ | Hermes กับ Antigravity ตอบแยกกัน → ถกกันไม่เกิน 2 รอบ → Claude ตรวจแล้วสรุป |
+| แก้เล็ก (ไฟล์เดียว ไม่กี่บรรทัด) | Claude ทำเอง |
+| แก้กลาง | Planner → Claude เขียน → Bugs + Design review → Claude แก้ |
+| แก้ใหญ่ (6 ไฟล์ขึ้นไป หรือแตะ DB schema, API contract, auth, payment) | Planner → Hermes ตรวจแผน → Claude เขียน → Bugs + Design + Tests review → Claude แก้ |
+| Review อย่างเดียว | Review 1 รอบแล้วรายงาน |
+
+- Project ใหญ่ที่ยังไม่รู้จัก: Scout สำรวจให้ก่อนวางแผน
+- Review ไม่เกิน 2 รอบ และ Claude เช็กทุก finding กับ code จริงก่อนแก้
+
+### คำสั่ง `ai-team`
+
+ปกติ Claude เรียกให้เอง เรียกจาก terminal (Bash) เองก็ได้:
+
+```
+ai-team -o out "คำถาม"                              # ถามทั้ง Hermes และ Antigravity
+ai-team --only hermes -o out "คำถาม"                # ถามตัวเดียว (hermes หรือ agy)
+ai-team --talk 2 -o out "คำถาม"                     # ให้ถกกัน 1-3 รอบ
+ai-team --roles bugs,tests,design -o out -f prompt.txt   # ผู้เชี่ยวชาญ: scout, bugs, tests, design
+```
+
+`--in <folder>` เลือก folder ที่ให้อ่าน, `-t <วินาที>` จำกัดเวลาต่อตัว คำตอบอยู่ใน folder ที่ให้กับ `-o`
+
+### เมื่อมีปัญหา
+
+- DeepSeek ใช้ไม่ได้: สลับไปใช้ GPT-6 luna เอง และแจ้งใน output
+- ถกกันแล้วไม่ลงตัว พัง หรือหมดเวลา: ขึ้น `NEEDS CLAUDE` แล้ว Claude รับไปตัดสิน
+
+### ข้อควรระวัง
+
+- โจทย์และไฟล์ที่ให้ทีมอ่านถูกส่งไปยัง model ภายนอก (Helix, Google) ห้ามใส่ `.env`, key หรือ token
+- Hermes ถูกห้ามแก้ไฟล์ด้วย prompt เท่านั้น ส่วน Scout, Bugs และ Tests ไม่มี terminal แต่เครื่องมือไฟล์ยังเขียนได้ ให้เช็ก `git status` หลังเรียก
+
+### ไฟล์ของทีม (ไม่อยู่ใน repo นี้)
+
+Dashboard เปิดได้โดยไม่ต้องมีไฟล์เหล่านี้ แต่คำสั่ง `/ai-team` ต้องใช้ครบ รวมถึง CLI `hermes` และ `agy` ที่ login แล้ว
+
+| ไฟล์ | หน้าที่ |
+|---|---|
+| `~/.claude/skills/ai-team/SKILL.md` | กติกาของทีม |
+| `~/.claude/agents/planner.md` | Planner |
+| `~/.local/bin/ai-team` | เรียกทีมและส่งข้อความระหว่างกัน |
+| `~/.local/bin/hermes-ask` | เรียก Hermes หนึ่งครั้ง |
 
 ## สำหรับพัฒนา
 

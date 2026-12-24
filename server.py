@@ -448,7 +448,7 @@ def collect(days=1):
 
 
 def view(now, runs, problems):
-    keys = ("id", "agent", "models", "project", "start", "end", "status", "parent", "doing", "session")
+    keys = ("id", "agent", "models", "project", "start", "end", "status", "parent", "doing", "session", "tokens")
     # Current = the ai-team session the user typed in last, so it does not jump while several are working.
     current = max((r for r in runs if r["agent"] == "claude" and r["in_team"]),
                   key=lambda r: r["start"], default={}).get("session")

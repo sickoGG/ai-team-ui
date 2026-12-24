@@ -1,5 +1,5 @@
 import { html, useLayoutEffect, useRef, useState } from "./vendor/htm-preact.js";
-import { BLOCK, ICON, LANES, MARK, MEMBER, NAME, ROLE, VERDICT, clock, count, dayLabel, endOf, models, span, statusOf, talkOf, tokenText, when } from "./format.js";
+import { BLOCK, FACES, ICON, MARK, MEMBER, NAME, ROLE, VERDICT, clock, count, dayLabel, endOf, faceOf, models, promptOf, span, statusOf, talkOf, tokenText, when } from "./format.js";
 import { copyText, markdown } from "./markdown.js";
 
 export function Chip({ run, runs, now }) {
@@ -19,9 +19,9 @@ function Markdown({ src }) {
 export function JobList({ jobs, all, runs, current, now, onPick }) {
   let day = "";
   const helpers = new Map();      // lead id -> agents it handed work to; built once, the list can hold 500 jobs
-  for (const c of runs) if (c.parent) helpers.set(c.parent, (helpers.get(c.parent) || new Set()).add(c.agent));
+  for (const c of runs) if (c.parent) helpers.set(c.parent, (helpers.get(c.parent) || new Set()).add(faceOf(c)));
   return html`<ol class="jobs">${jobs.map(r => {
-    const who = [...new Set([r.agent, ...(helpers.get(r.id) || [])])];
+    const who = [...new Set([faceOf(r), ...(helpers.get(r.id) || [])])];
     const label = dayLabel(r.start), first = label !== day;
     day = label;
     return html`<li key=${r.id}>
@@ -85,9 +85,9 @@ function Steps({ run }) {
 
 function RunCard({ run, runs, isLead, now }) {
   const clean = run.findings && !run.findings.bad;      // a cleanly read findings block is shown as a table instead
-  const answered = run.answer && run.status !== "running";
-  return html`<section class=${"card " + run.agent} id=${"run-" + run.id}>
-    <header><${Badge} agent=${run.agent} /><h2>${NAME[run.agent]}</h2><span class="role">${[talkOf(run) ? `ตอบ ${NAME[talkOf(run).peer]}` : ROLE[run.agent], models(run)].filter(Boolean).join(", ")}</span>
+  const answered = run.answer && run.status !== "running", face = faceOf(run);
+  return html`<section class=${"card " + face} id=${"run-" + run.id}>
+    <header><${Badge} agent=${face} /><h2>${NAME[face]}</h2><span class="role">${[talkOf(run) ? `ตอบ ${NAME[talkOf(run).peer]}` : ROLE[face], models(run)].filter(Boolean).join(", ")}</span>
       <span class="state"><${Chip} run=${run} runs=${runs} now=${now} /><span>${span(endOf(run, now) - run.start)}</span></span></header>
     ${run.tokens && html`<p class="tokens" title="อ่านจาก log ของแต่ละ tool ตัวเลขเทียบข้าม tool ตรงๆ ไม่ได้">${tokenText(run.tokens)}</p>`}
     ${run.status === "running" && html`<p class="doing">${run.doing}</p>`}
@@ -97,7 +97,7 @@ function RunCard({ run, runs, isLead, now }) {
     ${answered && html`<button type="button" class="btn copy" onClick=${e => copyText(e.currentTarget, run.answer)}>คัดลอกคำตอบ</button>`}
     ${!answered && run.status === "stopped" && html`<p>ไม่มีคำตอบ งานถูกหยุดหรือปิดไปก่อน</p>`}
     <${Steps} run=${run} />
-    ${run.parent && html`<details><summary>โจทย์ที่ได้รับ</summary><pre class="received">${run.prompt}</pre></details>`}
+    ${run.parent && html`<details><summary>โจทย์ที่ได้รับ</summary><pre class="received">${promptOf(run)}</pre></details>`}
   </section>`;
 }
 
@@ -105,7 +105,8 @@ function rounds(team) {
   const groups = new Map();
   for (const r of team) groups.set(r.group, [...(groups.get(r.group) || []), r]);
   let n = 0;
-  return [...groups].map(([key, list]) => ({ key, list, title: list.every(r => r.agent === "helper") ? "ผู้ช่วยของ Claude" : `ปรึกษาทีม รอบ ${++n}` }));
+  return [...groups].map(([key, list]) => ({ key, list, title: list.every(r => r.agent === "helper") ? "ผู้ช่วยของ Claude"
+    : `${list.every(r => faceOf(r) !== r.agent) ? "ผู้เชี่ยวชาญ" : "ปรึกษาทีม"} รอบ ${++n}` }));
 }
 
 export function reveal(id) {
@@ -113,9 +114,28 @@ export function reveal(id) {
   if (card) card.scrollIntoView({ block: "start" });
 }
 
+/* Tokens per agent, live: each tool logs its count after every step. A card leads to that agent's latest answer. */
+function Usage({ runs, all, now, ready, onReveal }) {
+  return html`<div class="usage" role="group" aria-label="Token ของแต่ละตัว">${FACES.map(([key, name]) => {
+    const mine = runs.filter(r => faceOf(r) === key);
+    if (!mine.length) return null;
+    const run = mine.filter(r => r.status === "running").pop() || mine[mine.length - 1], { kind, text } = statusOf(run, all, now);
+    const used = mine.filter(r => r.tokens).map(r => r.tokens), sum = k => used.reduce((a, t) => a + t[k], 0);
+    const partial = used.length < mine.length || used.some(t => t.note);
+    const cell = (label, k) => { const n = sum(k); return html`<span><small>${label}</small><b key=${n}>${count(n)}</b></span>`; };
+    return html`<button type="button" key=${key} class=${`meter ${key} ${run.status}`} disabled=${!ready} onClick=${() => onReveal(run.id)}>
+      <span class="who"><${Badge} agent=${key} />${name}${mine.length > 1 && html`<small>${mine.length} รอบ</small>`}<span class=${"s-" + kind} title=${text}>${ICON[kind]}</span></span>
+      <span class="model">${models(run) || ROLE[key]}</span>
+      ${used.length ? html`<span class="counts">${cell("เข้า", "input")}${cell("cache", "cache")}${cell("ออก", "output")}</span>`
+        : html`<span class="none">${run.status === "running" ? "รอ token ชุดแรก" : "ไม่มีข้อมูล token"}</span>`}
+      ${used.length > 0 && partial && html`<span class="none">นับได้บางส่วน</span>`}
+    </button>`;
+  })}</div>`;
+}
+
 /* Drawn from the job list first; tokens and the full prompt arrive with the details. */
 export function JobHead({ id, runs, all, now, ready, picked, onLatest, onReveal }) {
-  const root = runs.find(r => r.id === id), team = runs.filter(r => r !== root);
+  const root = runs.find(r => r.id === id);
   const used = runs.filter(r => r.tokens).map(r => r.tokens), sum = k => used.reduce((a, t) => a + t[k], 0);
   const partial = used.length < runs.length || used.some(t => t.note);
   const facts = [["Project", root.project], ["เริ่ม", when(root.start)],
@@ -125,13 +145,9 @@ export function JobHead({ id, runs, all, now, ready, picked, onLatest, onReveal 
   return html`<section class="jobHead" aria-label="งานที่เลือก">
       <div class="headRow"><${Chip} run=${root} runs=${all} now=${now} />
         ${picked && html`<button type="button" class="btn" onClick=${onLatest}>กลับไปงานล่าสุด (Esc)</button>`}</div>
-      <h2 class="ask" tabindex="0">${root.prompt || root.title}</h2>
+      <h2 class="ask" tabindex="0">${promptOf(root)}</h2>
       <dl class="facts">${facts.map(([name, value]) => html`<div key=${name}><dt>${name}</dt><dd>${value}</dd></div>`)}</dl>
-      ${team.length > 0 && html`<div class="members" aria-label="ไปที่คำตอบของสมาชิก">${team.map(r => {
-        const { kind, text } = statusOf(r, all, now);
-        return html`<button type="button" key=${r.id} class=${"member " + r.agent} disabled=${!ready} onClick=${() => onReveal(r.id)}>
-          <${Badge} agent=${r.agent} />${NAME[r.agent]} <span class=${"s-" + kind} title=${text}>${ICON[kind]}</span></button>`;
-      })}</div>`}
+      <${Usage} runs=${runs} all=${all} now=${now} ready=${ready} onReveal=${onReveal} />
   </section>`;
 }
 
@@ -150,10 +166,10 @@ export function Detail({ id, runs, all, now }) {
 /* Every request and answer of a job as messages, oldest first. The lead writes on the right. */
 export function messages(root, runs) {
   const list = runs.flatMap(r => {
-    const from = r === root ? "you" : root.agent, talk = r !== root && talkOf(r);
+    const from = r === root ? "you" : root.agent, face = faceOf(r), talk = r !== root && talkOf(r);
     if (talk) return [{ id: r.id + "<", t: r.end, from: r.agent, to: talk.peer, text: r.status === "running" ? "" : r.answer, run: r, talk }];
-    return [{ id: r.id + ">", t: r.start, from, to: r.agent, text: r.prompt, run: r, ask: true },
-      { id: r.id + "<", t: r.end, from: r.agent, to: from, text: r.status === "running" ? "" : r.answer, run: r }];
+    return [{ id: r.id + ">", t: r.start, from, to: face, text: promptOf(r), run: r, ask: true },
+      { id: r.id + "<", t: r.end, from: face, to: from, text: r.status === "running" ? "" : r.answer, run: r }];
   });
   const rank = m => m.run !== root ? 1 : m.ask ? 0 : 2;     // the job opens with its request and closes with its answer
   list.sort((a, b) => rank(a) - rank(b) || a.t - b.t);
@@ -188,7 +204,7 @@ function Message({ m, lead, runs, now }) {
 
 export function Chat({ id, runs, all, now, who, onWho }) {
   const root = runs.find(r => r.id === id), team = runs.filter(r => r !== root);
-  const members = LANES.filter(([key]) => team.some(r => r.agent === key));
+  const members = FACES.filter(([key]) => team.some(r => faceOf(r) === key));
   const only = members.some(([key]) => key === who) ? who : "all";
   const list = messages(root, runs).filter(m => only === "all" || (m.run !== root && (m.end || m.from === only || m.to === only)));
   return html`<section class="chat" aria-label="บทสนทนา">

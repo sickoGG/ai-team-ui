@@ -278,7 +278,8 @@ function App() {
   const busy = LANES.filter(([k]) => runs.some(r => r.agent === k && r.status === "running")).map(l => l[1]);
   const problems = data && data.problems.length ? "อ่าน log ไม่ได้บางส่วน: " + data.problems.join(", ") : "";
   const shown = detail && detail.id === current ? detail : null;
-  const headRuns = shown ? shown.runs : runs.some(r => r.id === current) ? runs.filter(r => rootOf(r) === current) : [];
+  const extra = new Map(shown ? shown.runs.map(r => [r.id, r]) : []);
+  const headRuns = runs.filter(r => rootOf(r) === current).map(r => ({ ...extra.get(r.id), ...r }));    // status and tokens from the latest poll
   const filtered = status !== "all" || Boolean(query) || team === "1" || session !== "*";
   const count = value => value === "all" ? jobs.length : jobs.filter(r => r.status === value).length;
 

@@ -67,7 +67,7 @@ class HttpTest(unittest.TestCase):
         events = [
             {"type": "user", "timestamp": stamp, "cwd": "/x/demo", "message": {"content": "/ai-team do it"}},
             {"type": "assistant", "timestamp": stamp, "message": {
-                "model": "claude-x-1", "stop_reason": "end_turn",
+                "model": "claude-x-1", "usage": {"input_tokens": 3, "cache_read_input_tokens": 5, "output_tokens": 7}, "stop_reason": "end_turn",
                 "content": [{"type": "text", "text": "done\n" + block(ROW)}]}}]
         (home / "claude" / "proj" / "s1.jsonl").write_text("\n".join(map(json.dumps, events)), encoding="utf-8")
         cls.patches = [mock.patch.object(server, "CLAUDE", home / "claude"),
@@ -128,6 +128,7 @@ class HttpTest(unittest.TestCase):
         data = json.loads(self.get("/api/state")[2])
         self.assertEqual(set(data), {"now", "problems", "session", "runs"})
         self.assertEqual(data["session"], "s1")
+        self.assertEqual(data["runs"][0]["tokens"], {"input": 3, "cache": 5, "output": 7, "note": ""})
         past = json.loads(self.get("/api/history?days=7&q=done")[2])
         self.assertEqual((past["total"], past["truncated"]), (1, False))
         job = json.loads(self.get("/api/job?id=s1:0")[2])["runs"][0]
