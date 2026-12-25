@@ -275,16 +275,19 @@ def read_agy(path):
                 rows = usage.setdefault(b.cur["id"], ([], []))
                 rows["input_tokens" not in d].append(d)
             calls = d.get("tool_calls") or []
-            for c in calls:
-                b.step(t, c.get("name", ""), c.get("args"))
+            # Calls carry no id. The result of the i-th one is logged at this step_index + i.
+            b.result(t)     # whatever the previous response left open is over
+            index = d.get("step_index")
+            for i, c in enumerate(calls, 1):
+                b.step(t, c.get("name", ""), c.get("args"), None if index is None else index + i)
             if text and not calls:
                 b.answer(t, text)
         elif d.get("status") == "ERROR":
-            b.result(t, error=True)
+            b.result(t, d.get("step_index"), error=True)
             reason = [x for x in text.splitlines() if x.strip() and not x.startswith(("Created At:", "Completed At:"))]
             b.fail(t, reason[0] if reason else "Antigravity แจ้ง error โดยไม่บอกสาเหตุ")
         elif d.get("source") == "MODEL" and d.get("status") == "DONE":
-            b.result(t)
+            b.result(t, d.get("step_index"))
             if b.cur and b.cur["status"] == "failed":   # recovered after an error
                 b.cur.update(status="open", error="")
     for r in b.runs:
@@ -305,7 +308,9 @@ def read_hermes(since, problems):
     db.row_factory = sqlite3.Row
     runs = []
     try:
-        for s in db.execute("select * from sessions where started_at > ? order by started_at", (since,)).fetchall():
+        # By message time, so a session opened long ago still shows its recent requests.
+        for s in db.execute("select * from sessions s where exists (select 1 from messages m where "
+                            "m.session_id = s.id and m.timestamp > ?) order by started_at", (since,)).fetchall():
             try:
                 runs += hermes_session(db, s)
             except (KeyError, TypeError, AttributeError, ValueError) as e:    # one bad session only
@@ -318,13 +323,13 @@ def read_hermes(since, problems):
 def hermes_session(db, s):
     b = Builder("hermes", s["id"], base(s["cwd"] or ""))
     b.model = (s["model"] or "").split("/")[-1]
-    for m in db.execute("select role, content, tool_calls, timestamp, finish_reason "
+    for m in db.execute("select role, content, tool_calls, tool_call_id, timestamp, finish_reason "
                         "from messages where session_id = ? order by id", (s["id"],)):
         t, text = float(m["timestamp"]), m["content"] or ""    # float() rejects NULL here, not later
         if m["role"] == "user":
             b.prompt(t, BOILERPLATE.sub("", text, count=1))
         elif m["role"] == "tool":
-            b.result(t)
+            b.result(t, m["tool_call_id"])
         elif m["role"] == "assistant":
             calls = json.loads(m["tool_calls"]) if m["tool_calls"] else []
             for c in calls:
@@ -333,7 +338,7 @@ def hermes_session(db, s):
                     args = json.loads(fn.get("arguments") or "{}")
                 except ValueError:
                     args = {}
-                b.step(t, fn.get("name", ""), args)
+                b.step(t, fn.get("name", ""), args, c.get("id"))
             if text and not calls:
                 b.answer(t, text)
     if b.cur and b.cur["status"] == "open" and s["ended_at"]:
@@ -419,9 +424,11 @@ def collect(days=1):
                 r.update(status="failed", error=error, end=max(r["end"], written))
             else:
                 r["status"] = "running" if newest and now - r["end"] < STALE else "stopped"
-    team = {r["session"] for r in runs if r["agent"] == "claude" and (
-        (TEAM_PROMPT.match(r["prompt"]) and (r["models"] or r["status"] == "running"))    # not if cancelled at once
-        or any(s["label"] == "ใช้ skill ai-team" for s in r["steps"]))}
+    for r in runs:      # asked for the team, whether or not a member ever wrote a log
+        r["team"] = r["agent"] == "claude" and bool(
+            (TEAM_PROMPT.match(r["prompt"]) and (r["models"] or r["status"] == "running"))    # not if cancelled at once
+            or any(s["label"] == "ใช้ skill ai-team" for s in r["steps"]))
+    team = {r["session"] for r in runs if r["team"]}
     runs = [r for r in runs if r["end"] > since or r["status"] == "running"]
 
     leads = [r for r in runs if r["agent"] == "claude"]
@@ -448,7 +455,7 @@ def collect(days=1):
 
 
 def view(now, runs, problems):
-    keys = ("id", "agent", "models", "project", "start", "end", "status", "parent", "doing", "session", "tokens")
+    keys = ("id", "agent", "models", "project", "start", "end", "status", "parent", "doing", "session", "tokens", "team")
     # Current = the ai-team session the user typed in last, so it does not jump while several are working.
     current = max((r for r in runs if r["agent"] == "claude" and r["in_team"]),
                   key=lambda r: r["start"], default={}).get("session")

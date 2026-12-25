@@ -126,7 +126,7 @@ function rounds(team) {
   const groups = new Map();
   for (const r of team) groups.set(r.group, [...(groups.get(r.group) || []), r]);
   let n = 0;
-  return [...groups].map(([key, list]) => ({ key, list, title: list.every(r => r.agent === "helper") ? "ผู้ช่วยของ Claude"
+  return [...groups].map(([key, list]) => ({ key, list, title: list.every(r => r.agent === "helper") ? "Planner"
     : `${list.some(crossOf) ? "ถามไขว้" : list.every(r => faceOf(r) !== r.agent) ? "ผู้เชี่ยวชาญ" : "ปรึกษาทีม"} รอบ ${++n}` }));
 }
 

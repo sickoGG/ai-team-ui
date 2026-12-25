@@ -4,7 +4,7 @@ model: opus
 description: Run the local AI team - Claude Sonnet plans, Claude Opus leads and writes code, Hermes (GPT via Helix) and Antigravity (Gemini) review in parallel. Use when the user says /ai-team, "ให้ทีมทำ", "ให้ทีมช่วย", "ถามทั้งทีม", or wants Hermes and Antigravity on the same task.
 ---
 
-Claude (this session) is the lead and the only one who edits files. Hermes and Antigravity are read-only advisers, called with the `ai-team` script. The only subagent is `planner` (Sonnet), for the plan step below; the user asked for it. This session is meant to run on Opus 5.5: if it is on another model, say so in one line and continue.
+Claude (this session) is the lead and the only one who edits files. Hermes and Antigravity are read-only advisers, called with the `ai-team` script. The only subagent is `planner` (Sonnet), for the plan step below; the user asked for it. This session is meant to run on Opus 5.6: if it is on another model, say so in one line and continue.
 
 ## Call the team
 
@@ -31,7 +31,7 @@ Answers land in `<outdir>/hermes.md` and `<outdir>/agy.md`. Each call is a fresh
 | `design` | Antigravity (Gemini) | Security, contracts, needless complexity |
 
 - The Helix roles have file tools only, no terminal. Those tools can still write, so check `git status` after a round.
-- `ai-team: ... failed, using ...` in the output means the role ran on the fallback model. Mention it in the final answer.
+- `ai-team: ... failed, using ...` in the output means the role ran on the fallback model, because its own model failed or did not answer in 60% of the time limit. Mention it in the final answer.
 - A scout can be wrong about line numbers and connections. Give its answer to the planner as a starting point, not as fact.
 
 ## Cross-check

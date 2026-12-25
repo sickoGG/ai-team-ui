@@ -1,6 +1,7 @@
 import http.client
 import json
 import re
+import sqlite3
 import sys
 import tempfile
 import threading
@@ -57,6 +58,72 @@ class AgyPromptTest(unittest.TestCase):
         self.assertNotIn("system text", cut)
 
 
+class AgyStepsTest(unittest.TestCase):
+    def steps(self, *events):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "conv" / ".system_generated" / "logs" / "transcript.jsonl"
+            path.parent.mkdir(parents=True)
+            rows = [{"type": "USER_INPUT", "content": "hi", "step_index": 0}, *events]
+            path.write_text("\n".join(json.dumps({"created_at": f"2026-01-01T00:00:0{i}Z", **e})
+                                      for i, e in enumerate(rows)), encoding="utf-8")
+            return server.read_agy(path)[0]["steps"]
+
+    @staticmethod
+    def plan(index, calls):
+        return {"type": "PLANNER_RESPONSE", "step_index": index, "tool_calls": [{"name": "view_file"}] * calls}
+
+    @staticmethod
+    def result(index, status="DONE"):
+        return {"type": "VIEW_FILE", "source": "MODEL", "status": status, "step_index": index}
+
+    def test_parallel_calls_finish_on_their_own_result(self):
+        a, b = self.steps(self.plan(1, 2), self.result(3), self.result(2, "ERROR"))
+        self.assertEqual((a["done"] - a["t"], a["error"]), (2, True))
+        self.assertEqual((b["done"] - b["t"], b["error"]), (1, False))
+
+    def test_unfinished_call_waits_for_the_next_response(self):
+        events = [self.plan(1, 2), self.result(2, "RUNNING"), self.result(3)]
+        a, b = self.steps(*events)
+        self.assertIsNone(a["done"])
+        self.assertIsNotNone(b["done"])
+        self.assertIsNotNone(self.steps(*events, self.plan(4, 0))[0]["done"])
+
+
+class HermesTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        home, now = Path(tmp.name), time.time()
+        self.old, self.now = now - 40 * server.DAY, now - 60
+        db = sqlite3.connect(home / "state.db")
+        db.executescript("create table sessions (id, model, cwd, started_at, ended_at);"
+                         "create table messages (id integer primary key, session_id, role, content, tool_calls,"
+                         " tool_call_id, timestamp, finish_reason);")
+        for sid in ("long", "idle"):
+            db.execute("insert into sessions values (?, 'p/m', '/x/demo', ?, null)", (sid, self.old))
+            db.execute("insert into messages (session_id, role, content, timestamp) values (?, 'user', 'old', ?)",
+                       (sid, self.old))
+        calls = json.dumps([{"id": i, "function": {"name": "read_file", "arguments": "{}"}} for i in ("a", "b", "c")])
+        for role, tool_calls, call_id, t in (("user", None, None, 0), ("assistant", calls, None, 1),
+                                             ("tool", None, "b", 2), ("tool", None, "a", 5)):
+            db.execute("insert into messages (session_id, role, content, tool_calls, tool_call_id, timestamp)"
+                       " values ('long', ?, 'new', ?, ?, ?)", (role, tool_calls, call_id, self.now + t))
+        db.commit()
+        db.close()
+        for name, value in (("HERMES_DB", home / "state.db"), ("CLAUDE", home / "claude"), ("GEMINI", home / "gemini")):
+            patch = mock.patch.object(server, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def test_old_session_with_a_new_request_is_shown(self):
+        _, runs, problems = server.collect(1)
+        self.assertEqual((problems, [r["id"] for r in runs]), ([], ["long:1"]))
+
+    def test_parallel_calls_finish_on_their_own_result(self):
+        run = server.collect(1)[1][0]
+        self.assertEqual([s["done"] and round(s["done"] - self.now) for s in run["steps"]], [5, 2, None])
+
+
 class HttpTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -68,7 +135,10 @@ class HttpTest(unittest.TestCase):
             {"type": "user", "timestamp": stamp, "cwd": "/x/demo", "message": {"content": "/ai-team do it"}},
             {"type": "assistant", "timestamp": stamp, "message": {
                 "model": "claude-x-1", "usage": {"input_tokens": 3, "cache_read_input_tokens": 5, "output_tokens": 7}, "stop_reason": "end_turn",
-                "content": [{"type": "text", "text": "done\n" + block(ROW)}]}}]
+                "content": [{"type": "text", "text": "done\n" + block(ROW)}]}},
+            {"type": "user", "timestamp": stamp, "message": {"content": "hello"}},
+            {"type": "assistant", "timestamp": stamp, "message": {
+                "model": "claude-x-1", "stop_reason": "end_turn", "content": [{"type": "text", "text": "hi"}]}}]
         (home / "claude" / "proj" / "s1.jsonl").write_text("\n".join(map(json.dumps, events)), encoding="utf-8")
         cls.patches = [mock.patch.object(server, "CLAUDE", home / "claude"),
                        mock.patch.object(server, "GEMINI", home / "gemini"),
@@ -128,6 +198,8 @@ class HttpTest(unittest.TestCase):
         data = json.loads(self.get("/api/state")[2])
         self.assertEqual(set(data), {"now", "problems", "session", "runs"})
         self.assertEqual(data["session"], "s1")
+        # a team request counts even when no member left a log
+        self.assertEqual([r["team"] for r in data["runs"]], [True, False])
         self.assertEqual(data["runs"][0]["tokens"], {"input": 3, "cache": 5, "output": 7, "note": ""})
         past = json.loads(self.get("/api/history?days=7&q=done")[2])
         self.assertEqual((past["total"], past["truncated"]), (1, False))

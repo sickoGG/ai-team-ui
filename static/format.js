@@ -1,8 +1,8 @@
-export const LANES = [["claude", "Claude"], ["helper", "ผู้ช่วยของ Claude"], ["hermes", "Hermes"], ["agy", "Antigravity"]];
+export const LANES = [["claude", "Claude"], ["helper", "Planner"], ["hermes", "Hermes"], ["agy", "Antigravity"]];
 const SPECIALISTS = [["scout", "Scout"], ["bugs", "Bugs"], ["tests", "Tests"], ["design", "Design"]];
 export const FACES = [...LANES, ...SPECIALISTS];
 export const NAME = { ...Object.fromEntries(FACES), you: "คุณ" };
-export const MARK = { claude: "C", helper: "ผ", hermes: "H", agy: "A", you: "ค", scout: "S", bugs: "B", tests: "T", design: "D" };
+export const MARK = { claude: "C", helper: "P", hermes: "H", agy: "A", you: "ค", scout: "S", bugs: "B", tests: "T", design: "D" };
 export const ROLE = { claude: "คุมงาน เขียน code", helper: "วาง plan", hermes: "ที่ปรึกษา", agy: "ที่ปรึกษา",
   scout: "สำรวจ code", bugs: "หา bug", tests: "หา test ที่ขาด", design: "design + security" };  // same roles as the ai-team skill
 export const STATE = { running: "กำลังทำ", done: "เสร็จ", failed: "พัง", stopped: "หยุดก่อนเสร็จ" };
@@ -106,6 +106,6 @@ export function statusOf(r, runs, now) {
 
 export function teamJobs(runs, onlyTeam) {
   const team = new Set(runs.filter(r => r.parent).map(r => r.parent));
-  return runs.filter(r => !r.parent && (!onlyTeam || team.has(r.id) || r.agent !== "claude"));
+  return runs.filter(r => !r.parent && (!onlyTeam || r.team || team.has(r.id) || r.agent !== "claude"));
 }
 export const inSession = (r, chosen, current) => chosen === "*" || Boolean(r.session && r.session === (chosen || current));

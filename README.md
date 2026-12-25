@@ -99,7 +99,7 @@ Dashboard นี้ดูงานของคำสั่ง `/ai-team` ใน 
 | ป้าย | ใคร | Model | หน้าที่ |
 |---|---|---|---|
 | C | Claude | Opus | คุมงาน เขียน code รัน test ตรวจ finding และตัดสิน |
-| ผ | Planner (ผู้ช่วยของ Claude) | Sonnet | วางแผน |
+| P | Planner | Sonnet | วางแผน |
 | H | Hermes | GPT-6 luna (Helix) | ตอบคำถาม ถกกับ Antigravity ตรวจแผนของงานใหญ่ |
 | A | Antigravity | Gemini | ตอบคำถาม ถกกับ Hermes |
 | S | Scout | DeepSeek V4.1 Flash (Helix) | สำรวจ code ก่อนวางแผน |
@@ -137,7 +137,7 @@ ai-team --cross points.txt -o out "เป้าหมาย"         # ถาม
 
 ### เมื่อมีปัญหา
 
-- DeepSeek ใช้ไม่ได้: สลับไปใช้ GPT-6 luna เอง และแจ้งใน output
+- DeepSeek ใช้ไม่ได้หรือไม่ตอบใน 60% ของเวลาที่ให้: สลับไปใช้ GPT-6 luna เอง และแจ้งใน output
 - ถกกันแล้วไม่ลงตัว พัง หรือหมดเวลา: ขึ้น `NEEDS CLAUDE` แล้ว Claude รับไปตัดสิน
 
 ### ข้อควรระวัง
