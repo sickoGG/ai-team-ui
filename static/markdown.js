@@ -53,7 +53,10 @@ export function markdown(src) {
       root.append(inline(L[i++].replace(/^#+\s+/, ""), el("h3")));
     } else if (item.test(L[i])) {
       const list = el(/^\s*\d/.test(L[i]) ? "ol" : "ul");
-      for (; i < L.length && item.test(L[i]); i++) list.append(inline(item.exec(L[i])[2], el("li")));
+      for (; i < L.length && item.test(L[i]); i++) {
+        const m = item.exec(L[i]), n = parseInt(m[1], 10);
+        list.append(inline(m[2], el("li", n >= 0 ? { value: n } : null)));      // keep the number that was written
+      }
       root.append(list);
     } else if (!L[i].trim()) i++;
     else {

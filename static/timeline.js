@@ -1,5 +1,5 @@
 import { html, useLayoutEffect, useRef, useState } from "./vendor/htm-preact.js";
-import { FACES, ICON, LANES, NAME, ROLE, clock, endOf, faceOf, models, rootOf, span, statusOf } from "./format.js";
+import { FACES, ICON, LANES, NAME, ROLE, clock, endOf, faceOf, models, promptOf, rootOf, span, statusOf } from "./format.js";
 import { Badge } from "./views.js";
 
 const STEPS = [60, 120, 300, 600, 900, 1800, 3600, 7200, 14400, 21600];     // axis tick spacing, seconds
@@ -48,7 +48,7 @@ function Graph({ runs, all, current, range, now, onPick }) {
     for (const { r, a, w, k } of placed) {
       const by = barTop + k * pitch, mineNow = rootOf(r) === current, length = span(endOf(r, now) - r.start);
       pos[r.id] = { x: a, y: by, h: H };
-      const title = `${NAME[key]} (${ROLE[key]}): ${r.title.slice(0, 120)} (${models(r)} ${statusOf(r, all, now).text}, ${length})`;
+      const title = `${NAME[key]} (${ROLE[key]}): ${promptOf(r).slice(0, 120)} (${models(r)} ${statusOf(r, all, now).text}, ${length})`;
       // A changing tooltip text closes the tooltip, so the hovered bar keeps the text it had.
       const shown = frozen.current && frozen.current.id === r.id ? frozen.current.title : title;
       bars.push(html`<rect key=${r.id} x=${a} y=${by} width=${w} height=${H} rx=${Math.min(5, w / 3)} data-id=${rootOf(r)} data-run=${r.id}

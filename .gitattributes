@@ -3,3 +3,4 @@
 static/vendor/** -text
 team/bin/* text eol=lf
 team/**/*.md text eol=lf
+team/models.conf text eol=lf

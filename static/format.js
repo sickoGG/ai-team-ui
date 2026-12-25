@@ -3,7 +3,7 @@ const SPECIALISTS = [["scout", "Scout"], ["bugs", "Bugs"], ["tests", "Tests"], [
 export const FACES = [...LANES, ...SPECIALISTS];
 export const NAME = { ...Object.fromEntries(FACES), you: "คุณ" };
 export const MARK = { claude: "C", helper: "ผ", hermes: "H", agy: "A", you: "ค", scout: "S", bugs: "B", tests: "T", design: "D" };
-export const ROLE = { claude: "คุมงาน เขียน code", helper: "วาง plan", hermes: "หา bug", agy: "design + security",
+export const ROLE = { claude: "คุมงาน เขียน code", helper: "วาง plan", hermes: "ที่ปรึกษา", agy: "ที่ปรึกษา",
   scout: "สำรวจ code", bugs: "หา bug", tests: "หา test ที่ขาด", design: "design + security" };  // same roles as the ai-team skill
 export const STATE = { running: "กำลังทำ", done: "เสร็จ", failed: "พัง", stopped: "หยุดก่อนเสร็จ" };
 export const ICON = { running: "●", quiet: "…", done: "✓", failed: "✗", stopped: "■" };
@@ -30,11 +30,21 @@ export function span(s) {
   if (s < 3600) return Math.floor(s / 60) + " นาที " + (s % 60 ? s % 60 + " วิ" : "");
   return Math.floor(s / 3600) + " ชม. " + Math.floor(s % 3600 / 60) + " นาที";
 }
-function model(m) {
-  const c = /^claude-([a-z]+)-([\d-]+?)(-\d{8})?$/.exec(m || "");
-  return c ? c[1][0].toUpperCase() + c[1].slice(1) + " " + c[2].replace(/-/g, ".") : m || "";
+const EFFORT = { none: "ไม่คิดก่อนตอบ", minimal: "คิดน้อย", low: "คิดน้อย", medium: "คิดปานกลาง", high: "คิดละเอียด", xhigh: "คิดละเอียดมาก", max: "คิดละเอียดสุด" };
+const words = s => s.split("-").filter(Boolean).map(w => w[0].toUpperCase() + w.slice(1)).join(" ");
+/* A logged model id as people say it: "gemini-4-hydrogen-medium" -> "Gemini 4 Hydrogen (คิดปานกลาง)". */
+export function modelName(id, effort) {
+  let name = (id || "").replace(/^google\./, "").replace(/:free$/, ""), m;
+  if ((m = /^claude-([a-z]+)-([\d-]+?)(-\d{8})?$/.exec(name))) name = `${words(m[1])} ${m[2].replace(/-/g, ".")}`;
+  else if ((m = /^gpt-([\d.]+)-?(.*)$/i.exec(name))) name = `GPT-${m[1]} ${m[2].replace(/-/g, " ")}`.trim();
+  else if ((m = /^gemini-([\d.]+)-?(.*?)(?:-(low|medium|high))?$/i.exec(name))) {
+    name = `Gemini ${m[1]} ${words(m[2])}`.trim();
+    effort = effort || m[3];
+  } else if (/^deepseek-/i.test(name)) name = name.replace(/-/g, " ");
+  return name + (EFFORT[effort] ? ` (${EFFORT[effort]})` : "");
 }
-export const models = r => r.models.map(model).join(" → ");
+const effortOf = r => (/^\[ai-team-[^\]\n]* effort=([a-z]+)\]/.exec(r.prompt || r.title || "") || [])[1];
+export const models = r => r.models.map(m => modelName(m, effortOf(r))).join(" → ");
 
 /* A turn of `ai-team --talk`: the script puts who speaks to whom in the first line of the prompt. */
 export function talkOf(r) {
@@ -44,9 +54,41 @@ export function talkOf(r) {
   return { peer: m[1], turn: +m[3], agree: said ? said[1].toUpperCase() === "AGREE" : null };
 }
 
-/* Who a run is on screen: a specialist of `ai-team --roles` (named in the first line of its prompt), else its agent. */
+/* A step of `ai-team --cross`: "check" judges the findings of `peer`, "reply" answers the objections of `peer`. */
+export function crossOf(r) {
+  const m = /^\[ai-team-cross from=([a-z]+) to=([a-z]+) step=(check|reply)(?: effort=[a-z]+)?\]/.exec(r.prompt || r.title || "");
+  if (!m || !NAME[m[1]] || !NAME[m[2]]) return null;
+  const said = new Map();       // finding number -> [verdict, the whole line]; the first answer counts, as in the script
+  for (const x of (r.answer || "").matchAll(/^[^0-9A-Za-z\n]*(\d+)[^0-9A-Za-z\n]+(CONFIRM|REJECT|UNSURE|KEEP|DROP)(?![A-Za-z]).*$/gim))
+    if (!said.has(+x[1])) said.set(+x[1], [x[2].toUpperCase(), x[0]]);
+  return { peer: m[1], me: m[2], check: m[3] === "check", said };
+}
+
+export const CROSS = { confirmed: "ยืนยัน", dropped: "คนเจอถอน", open: "Claude ตัดสิน" };
+/* One row per finding of a cross-check round, in the order the lead sent them. */
+export function crossRows(runs) {
+  const rows = new Map();
+  for (const r of runs) {
+    const c = crossOf(r);
+    if (!c || !c.check) continue;
+    const list = (r.prompt || "").split("\n# Findings\n")[1] || "";       // may be cut off in the log of Antigravity
+    const row = n => rows.get(n) || rows.set(n, { n, text: "", finder: c.peer, checker: c.me, check: "", reply: "" }).get(n);
+    for (const x of list.matchAll(/^(\d+)\. (.+)$/gm)) row(+x[1]).text = x[2];
+    for (const [n, [verdict]] of c.said) row(n).check = verdict;
+  }
+  for (const r of runs) {
+    const c = crossOf(r);
+    if (c && !c.check) for (const [n, [verdict]] of c.said) if (rows.has(n)) rows.get(n).reply = verdict;
+  }
+  return [...rows.values()].sort((a, b) => a.n - b.n)
+    .map(x => ({ ...x, result: x.check === "CONFIRM" ? "confirmed" : x.check === "REJECT" && x.reply === "DROP" ? "dropped" : "open" }));
+}
+
+/* Who a run is on screen: a specialist (named in the first line of its prompt), else its agent. */
 export function faceOf(r) {
-  const m = /^\[ai-team-role ([a-z]+)\]/.exec(r.prompt || r.title || "");
+  const cross = crossOf(r);
+  if (cross) return cross.me;
+  const m = /^\[ai-team-role ([a-z]+)(?: effort=[a-z]+)?\]/.exec(r.prompt || r.title || "");
   return m && SPECIALISTS.some(([key]) => key === m[1]) ? m[1] : r.agent;
 }
 

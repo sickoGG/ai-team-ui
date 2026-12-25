@@ -53,6 +53,7 @@ Dashboard ไม่ส่งข้อมูลออกนอกเครื่�
 - ดูย้อนหลัง 24 ชั่วโมง / 7 / 30 / 90 วัน และค้นในโจทย์กับคำตอบสุดท้าย (แสดงไม่เกิน 500 งานล่าสุด)
 - แท็บ "บทสนทนา" ในแต่ละงาน: ข้อความที่ Claude ส่งให้สมาชิกและที่ตอบกลับ เรียงตามเวลา เลือกดูทีละคนได้ ถ้าใช้ `ai-team --talk` จะเห็น Hermes กับ Antigravity ตอบกันเองด้วย
 - ผู้เชี่ยวชาญจาก `ai-team --roles` (Scout, Bugs, Tests, Design) แยกการ์ด token, เลนใน timeline และชื่อในแชต สีเดียวกัน = รันผ่าน tool เดียวกัน
+- ผลถามไขว้จาก `ai-team --cross`: ตารางว่าใครเจอ ใครตรวจ ผลเป็นยังไง และข้อไหน Claude ต้องตัดสิน
 - ปุ่มคัดลอกคำตอบ (ได้ markdown ดิบ)
 - จำนวน token ต่อ agent แบบ realtime (อัปเดตทุกขั้นตอนที่ agent ทำเสร็จ) และรวมต่องาน
 - ตารางสรุป finding จาก review
@@ -117,6 +118,7 @@ Dashboard นี้ดูงานของคำสั่ง `/ai-team` ใน 
 | Review อย่างเดียว | Review 1 รอบแล้วรายงาน |
 
 - Project ใหญ่ที่ยังไม่รู้จัก: Scout สำรวจให้ก่อนวางแผน
+- ถามไขว้: finding ที่ Claude ยังไม่แน่ใจ จะส่งให้ตัวอื่นที่ไม่ได้เป็นคนเจอตรวจ ถ้าถูกแย้ง คนเจอตอบกลับได้ 1 ครั้ง ข้อที่ยังไม่ลงตัว Claude ตัดสิน
 - Review ไม่เกิน 2 รอบ และ Claude เช็กทุก finding กับ code จริงก่อนแก้
 
 ### คำสั่ง `ai-team`
@@ -128,6 +130,7 @@ ai-team -o out "คำถาม"                              # ถามทั�
 ai-team --only hermes -o out "คำถาม"                # ถามตัวเดียว (hermes หรือ agy)
 ai-team --talk 2 -o out "คำถาม"                     # ให้ถกกัน 1-3 รอบ
 ai-team --roles bugs,tests,design -o out -f prompt.txt   # ผู้เชี่ยวชาญ: scout, bugs, tests, design
+ai-team --cross points.txt -o out "เป้าหมาย"         # ถามไขว้ บรรทัดละข้อ เช่น bugs>design: app.py:12 - ปัญหา
 ```
 
 `--in <folder>` เลือก folder ที่ให้อ่าน, `-t <วินาที>` จำกัดเวลาต่อตัว คำตอบอยู่ใน folder ที่ให้กับ `-o`
@@ -141,6 +144,23 @@ ai-team --roles bugs,tests,design -o out -f prompt.txt   # ผู้เชี่
 
 - โจทย์และไฟล์ที่ให้ทีมอ่านถูกส่งไปยัง model ภายนอก (Helix, Google) ห้ามใส่ `.env`, key หรือ token
 - Hermes ถูกห้ามแก้ไฟล์ด้วย prompt เท่านั้น ส่วน Scout, Bugs และ Tests ไม่มี terminal แต่เครื่องมือไฟล์ยังเขียนได้ ให้เช็ก `git status` หลังเรียก
+
+### เปลี่ยน model
+
+แก้ `~/.config/ai-team/models.conf` (`install.sh` สร้างให้ครั้งแรก และไม่ทับของเดิม) มีผลครั้งถัดไปที่เรียก ไม่ต้องติดตั้งใหม่
+
+```
+scout    = ms-foundry-gpt/DeepSeek-V4.1-Flash
+bugs     = ms-foundry-gpt/gpt-6-luna high
+tests    = ms-foundry-gpt/DeepSeek-V4.1-Flash
+fallback = ms-foundry-gpt/gpt-6-luna
+```
+
+- รูปแบบ: `ชื่อ = model [ระดับการคิด]` ระดับการคิดใส่หรือไม่ก็ได้ (`none`, `low`, `medium`, `high`, `max`)
+- `fallback` ใช้เมื่อ model ของผู้เชี่ยวชาญใช้ไม่ได้ ให้เลือกตัวที่ใช้ได้แน่ๆ
+- เพิ่มบรรทัด `hermes = ...` เพื่อเปลี่ยน model ของ Hermes ปกติเฉพาะตอนเรียกผ่าน `ai-team`
+- `ai-team --models` แสดงค่าที่ใช้อยู่
+- Design กับ Antigravity ใช้ model ที่ตั้งในตัว Antigravity เอง
 
 ### ติดตั้งทีม
 
@@ -159,7 +179,6 @@ Dashboard เปิดได้โดยไม่ต้องติดตั้�
 | `team/bin/hermes-ask` | `~/.local/bin/hermes-ask` | เรียก Hermes หนึ่งครั้ง |
 
 - แก้ไฟล์ใน `team/` แล้วรัน `install.sh` ใหม่ ถ้าแก้ไฟล์ที่ home โดยตรง ต้อง copy กลับมาเอง
-- ชื่อ model ตั้งไว้ใน `team/bin/ai-team` (`LUNA`, `DEEPSEEK`) ต้องเปลี่ยนให้ตรงกับที่ account ใช้ได้
 - `ai-team` ใช้ได้บน Windows ผ่าน Git Bash เท่านั้น (ใช้ `cygpath`)
 
 ## สำหรับพัฒนา

@@ -1,5 +1,5 @@
 import { html, useLayoutEffect, useRef, useState } from "./vendor/htm-preact.js";
-import { BLOCK, FACES, ICON, MARK, MEMBER, NAME, ROLE, VERDICT, clock, count, dayLabel, endOf, faceOf, models, promptOf, span, statusOf, talkOf, tokenText, when } from "./format.js";
+import { BLOCK, CROSS, FACES, ICON, MARK, MEMBER, NAME, ROLE, VERDICT, clock, count, crossOf, crossRows, dayLabel, endOf, faceOf, models, promptOf, span, statusOf, talkOf, tokenText, when } from "./format.js";
 import { copyText, markdown } from "./markdown.js";
 
 export function Chip({ run, runs, now }) {
@@ -28,7 +28,7 @@ export function JobList({ jobs, all, runs, current, now, onPick }) {
       ${first && html`<div class="day">${label}</div>`}
       <button type="button" class=${"job " + r.status} title=${models(r)} data-id=${r.id}
         aria-current=${r.id === current ? "true" : undefined} onClick=${() => onPick(r.id)}>
-        <span class="name">${r.title}</span>
+        <span class="name">${promptOf(r)}</span>
         <span class="meta"><${Chip} run=${r} runs=${all} now=${now} /><span>${when(r.start)}</span>
           <span>${span(endOf(r, now) - r.start)}</span>
           <span class="who">${who.map(a => html`<${Badge} key=${a} agent=${a} />`)}</span></span>
@@ -83,11 +83,32 @@ function Steps({ run }) {
     <ol>${run.steps.map((s, i) => html`<li key=${i}>${s.label + (s.error ? " (ไม่สำเร็จ)" : s.done ? "" : run.status === "running" ? " (กำลังทำ)" : "")}</li>`)}</ol></details>`;
 }
 
+const SAID = { CONFIRM: ["ยืนยัน", "s-done"], REJECT: ["แย้ง", "s-failed"], UNSURE: ["ไม่แน่ใจ", "s-quiet"], KEEP: ["ยืนข้อเดิม", "s-quiet"], DROP: ["ถอน", "s-stopped"] };
+const task = run => {
+  const talk = talkOf(run), cross = crossOf(run);
+  return talk ? `ตอบ ${NAME[talk.peer]}` : cross ? `${cross.check ? "ตรวจ finding ของ" : "ตอบข้อแย้งของ"} ${NAME[cross.peer]}` : ROLE[faceOf(run)];
+};
+
+/* What became of each finding the lead sent for a second look. */
+function CrossTable({ runs }) {
+  const rows = crossRows(runs), busy = runs.some(r => r.status === "running");
+  const mark = verdict => SAID[verdict] ? html`<span class=${"verdict " + SAID[verdict][1]}>${SAID[verdict][0]}</span>` : busy ? "รอคำตอบ" : "ไม่มีคำตอบ";
+  return html`<div class="findings cross"><div class="scroll" tabindex="0"><table>
+    <thead><tr>${["ข้อสงสัย", "คนเจอ", "คนตรวจ", "คนเจอตอบกลับ", "ผล"].map(h => html`<th key=${h}>${h}</th>`)}</tr></thead>
+    <tbody>${rows.map(x => html`<tr key=${x.n}>
+      <td data-th="ข้อสงสัย">${x.n}. ${x.text || "(log ตัดข้อความนี้ไป)"}</td>
+      <td data-th="คนเจอ"><span class="person"><${Badge} agent=${x.finder} />${NAME[x.finder]}</span></td>
+      <td data-th="คนตรวจ"><span class="person"><${Badge} agent=${x.checker} />${mark(x.check)}</span></td>
+      <td data-th="คนเจอตอบกลับ">${x.check === "REJECT" ? mark(x.reply) : ""}</td>
+      <td data-th="ผล">${busy && x.result === "open" ? "" : html`<span class=${"verdict r-" + x.result}>${CROSS[x.result]}</span>`}</td></tr>`)}</tbody>
+  </table></div></div>`;
+}
+
 function RunCard({ run, runs, isLead, now }) {
   const clean = run.findings && !run.findings.bad;      // a cleanly read findings block is shown as a table instead
   const answered = run.answer && run.status !== "running", face = faceOf(run);
   return html`<section class=${"card " + face} id=${"run-" + run.id}>
-    <header><${Badge} agent=${face} /><h2>${NAME[face]}</h2><span class="role">${[talkOf(run) ? `ตอบ ${NAME[talkOf(run).peer]}` : ROLE[face], models(run)].filter(Boolean).join(", ")}</span>
+    <header><${Badge} agent=${face} /><h2>${NAME[face]}</h2><span class="role">${[task(run), models(run)].filter(Boolean).join(", ")}</span>
       <span class="state"><${Chip} run=${run} runs=${runs} now=${now} /><span>${span(endOf(run, now) - run.start)}</span></span></header>
     ${run.tokens && html`<p class="tokens" title="อ่านจาก log ของแต่ละ tool ตัวเลขเทียบข้าม tool ตรงๆ ไม่ได้">${tokenText(run.tokens)}</p>`}
     ${run.status === "running" && html`<p class="doing">${run.doing}</p>`}
@@ -106,7 +127,7 @@ function rounds(team) {
   for (const r of team) groups.set(r.group, [...(groups.get(r.group) || []), r]);
   let n = 0;
   return [...groups].map(([key, list]) => ({ key, list, title: list.every(r => r.agent === "helper") ? "ผู้ช่วยของ Claude"
-    : `${list.every(r => faceOf(r) !== r.agent) ? "ผู้เชี่ยวชาญ" : "ปรึกษาทีม"} รอบ ${++n}` }));
+    : `${list.some(crossOf) ? "ถามไขว้" : list.every(r => faceOf(r) !== r.agent) ? "ผู้เชี่ยวชาญ" : "ปรึกษาทีม"} รอบ ${++n}` }));
 }
 
 export function reveal(id) {
@@ -159,6 +180,7 @@ export function Detail({ id, runs, all, now }) {
     <${RunCard} key=${root.id} run=${root} runs=${all} isLead=${true} now=${now} />
     ${unsummed && html`<p class="tokens">งานนี้ไม่มีสรุป finding</p>`}
     ${rounds(team).map(g => html`<div key=${g.key}><h3 class="section">${g.title}</h3>
+      ${g.list.some(crossOf) && html`<${CrossTable} runs=${g.list} />`}
       <div class="round">${g.list.map(r => html`<${RunCard} key=${r.id} run=${r} runs=${all} isLead=${false} now=${now} />`)}</div></div>`)}
   </article>`;
 }
@@ -168,12 +190,22 @@ export function messages(root, runs) {
   const list = runs.flatMap(r => {
     const from = r === root ? "you" : root.agent, face = faceOf(r), talk = r !== root && talkOf(r);
     if (talk) return [{ id: r.id + "<", t: r.end, from: r.agent, to: talk.peer, text: r.status === "running" ? "" : r.answer, run: r, talk }];
+    const cross = r !== root && crossOf(r);
+    if (cross) {      // the checker answers the finder, and the finder answers back; the lead only passes the findings on
+      const said = { id: r.id + "<", t: r.end, from: face, to: cross.peer, text: r.status === "running" ? "" : r.answer, run: r, cross };
+      return cross.check ? [{ id: r.id + ">", t: r.start, from, to: face, text: promptOf(r), run: r, ask: true, about: cross.peer }, said] : [said];
+    }
     return [{ id: r.id + ">", t: r.start, from, to: face, text: promptOf(r), run: r, ask: true },
       { id: r.id + "<", t: r.end, from: face, to: from, text: r.status === "running" ? "" : r.answer, run: r }];
   });
   const rank = m => m.run !== root ? 1 : m.ask ? 0 : 2;     // the job opens with its request and closes with its answer
   list.sort((a, b) => rank(a) - rank(b) || a.t - b.t);
-  return list.flatMap((m, i) => {      // say how each talk ended, after its last turn
+  return list.flatMap((m, i) => {
+    if (m.cross && !list.some((x, k) => k > i && x.cross && x.run.group === m.run.group)) {
+      const mates = runs.filter(r => r.group === m.run.group && crossOf(r));
+      return mates.some(r => r.status === "running") ? [m] : [m, { id: m.id + "end", end: true, rows: crossRows(mates), run: m.run }];
+    }
+    // say how each talk ended, after its last turn
     if (!m.talk || m.run.status === "running" || list.some((x, k) => k > i && x.talk && x.run.group === m.run.group)) return [m];
     const before = list.slice(0, i).reverse().find(x => x.talk && x.run.group === m.run.group);
     const agreed = m.run.status === "done" && m.talk.agree && Boolean(before && before.talk.agree);
@@ -183,15 +215,23 @@ export function messages(root, runs) {
 }
 
 function Message({ m, lead, runs, now }) {
+  if (m.end && m.rows) {
+    const n = result => m.rows.filter(x => x.result === result).length;
+    return html`<li class=${"outcome " + (n("open") ? "s-quiet" : "s-done")}>${Object.entries(CROSS).filter(([key]) => n(key)).map(([key, name]) => `${name} ${n(key)} ข้อ`).join(", ")}</li>`;
+  }
   if (m.end) return html`<li class=${"outcome " + (m.agreed ? "s-done" : "s-quiet")}>${m.agreed ? "✓ Hermes กับ Antigravity เห็นตรงกัน"
     : m.run.status === "done" ? "ยังเห็นไม่ตรงกัน ส่งต่อให้ Claude ตัดสิน" : `${NAME[m.run.agent]} ตอบไม่ได้ ส่งต่อให้ Claude`}</li>`;
   const { run } = m, { kind, text } = statusOf(run, runs, now);
   const body = !m.ask && run.findings && !run.findings.bad ? m.text.replace(BLOCK, "") : m.text;     // the overview shows that block as a table
-  return html`<li class=${`msg ${m.from}${m.from === lead ? " lead" : ""}`} id=${m.ask || m.talk ? "run-" + run.id : undefined}>
+  return html`<li class=${`msg ${m.from}${m.from === lead ? " lead" : ""}`} id=${m.ask || m.talk || (m.cross && !m.cross.check) ? "run-" + run.id : undefined}>
     <${Badge} agent=${m.from} />
     <div class="bubble">
-      <p class="route"><b>${NAME[m.from]}</b> ถึง ${NAME[m.to]}<span>${m.ask || run.status !== "running" ? clock(m.t) : ""}${m.ask ? "" : ` ใช้เวลา ${span(endOf(run, now) - run.start)}`}</span>
-        ${m.talk && m.talk.agree != null && html`<span class=${m.talk.agree ? "s-done" : "s-quiet"}>${m.talk.agree ? "✓ เห็นด้วย" : "ยังไม่เห็นด้วย"}</span>`}</p>
+      <p class="route"><b>${NAME[m.from]}</b> ถึง ${NAME[m.to]}${m.about && ` ให้ตรวจ finding ของ ${NAME[m.about]}`}<span>${m.ask || run.status !== "running" ? clock(m.t) : ""}${m.ask ? "" : ` ใช้เวลา ${span(endOf(run, now) - run.start)}`}</span>
+        ${m.talk && m.talk.agree != null && html`<span class=${m.talk.agree ? "s-done" : "s-quiet"}>${m.talk.agree ? "✓ เห็นด้วย" : "ยังไม่เห็นด้วย"}</span>`}
+        ${m.cross && Object.entries(SAID).map(([key, [name, tone]]) => {
+          const n = [...m.cross.said.values()].filter(x => x[0] === key).length;
+          return n > 0 && html`<span key=${key} class=${tone}>${name} ${n}</span>`;
+        })}</p>
       ${m.text && html`<${Folded} id=${"chat:" + m.id} text=${body} plain=${m.ask} />`}
       ${!m.ask && run.status === "running" && html`<p class=${"s-" + kind}>${kind === "quiet" ? text : run.doing}</p>`}
       ${!m.ask && run.error && html`<p class="error">${run.error}</p>`}

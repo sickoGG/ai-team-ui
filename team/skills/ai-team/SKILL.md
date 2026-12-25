@@ -21,7 +21,7 @@ Answers land in `<outdir>/hermes.md` and `<outdir>/agy.md`. Each call is a fresh
 
 ## Specialists
 
-`--roles` runs the listed ones in parallel, each with its own model and instructions, and writes `<outdir>/<role>.md`:
+`--roles` runs the listed ones in parallel, each with its own model and instructions, and writes `<outdir>/<role>.md`. The models below are the defaults; `ai-team --models` shows the current ones, and the user changes them in `~/.config/ai-team/models.conf`:
 
 | Role | Model | Use for |
 |---|---|---|
@@ -33,6 +33,20 @@ Answers land in `<outdir>/hermes.md` and `<outdir>/agy.md`. Each call is a fresh
 - The Helix roles have file tools only, no terminal. Those tools can still write, so check `git status` after a round.
 - `ai-team: ... failed, using ...` in the output means the role ran on the fallback model. Mention it in the final answer.
 - A scout can be wrong about line numbers and connections. Give its answer to the planner as a starting point, not as fact.
+
+## Cross-check
+
+After a review you may ask a second member about findings you cannot settle yourself. You choose the findings and who checks them; the members never talk freely. Write one line per finding, `<finder>><checker>: file:line - problem`, with `bugs`, `tests` or `design` on both sides, then run:
+
+```bash
+ai-team --cross <round>/points.txt -o <round>/cross --in <round>/review "<goal of the change>"
+```
+
+- First read the code. Settle what is clear, merge duplicates, and send only the rest. No doubtful findings: skip this step.
+- Large changes: also send every finding that could lose data, open a security hole or break a contract, even if it looks clear.
+- Choose a checker on another model than the finder, best `design` for `bugs` and `tests`, and `bugs` for `design`.
+- The checker confirms or rejects with evidence, and the finder answers a rejection once. `CONFIRMED` and `DROPPED` are still opinions: look at the evidence before acting on it. Lines under `NEEDS CLAUDE` are yours to decide, with a reason. Details are in `cross.md`.
+- One cross-check per review round. Never send a finding back a second time.
 
 ## When they discuss
 
@@ -56,7 +70,7 @@ Use `--talk 2` for questions and decisions, or when the user asks them to talk t
   2. Plan check: ask Hermes only (`--only hermes`) what in the plan is wrong, missing or bigger than needed. Fix the plan before coding.
   3. Code: you implement the plan and run the tests. Read only the files it names. If the plan is wrong, fix that part yourself and say what changed. Outside a git repo, copy each file to `<round>/before/` before editing it.
   4. Review: see "Review round".
-  5. Check each finding against the code yourself. Fix the real ones, drop the rest, rerun the tests. At most 2 review rounds; run the second only if the first led to fixes.
+  5. Check each finding against the code yourself, and use "Cross-check" for the doubtful ones. Fix the real ones, drop the rest, rerun the tests. At most 2 review rounds; run the second only if the first led to fixes.
 - **Review only**: steps 4-5, one round, and report instead of fixing unless asked to fix.
 
 ## Review round
@@ -76,7 +90,7 @@ Use `--talk 2` for questions and decisions, or when the user asks them to talk t
 - Antigravity runs headless: terminal commands are auto-denied. Give it files to read, not commands to run. Never add `--dangerously-skip-permissions`.
 - Hermes can run commands; only the prompt tells it to stay read-only. After a round in a git repo, check `git status` for changes you did not make.
 - If a member fails, say so with its error and continue with the other. Never invent its answer.
-- Finish with: what was done, test result, and which member found what.
+- Finish with: what was done, test result, which member found what, and what a cross-check changed.
 - After any plan check or review round, end the final answer with the findings block below. The AI Team dashboard reads it.
 
 ## Findings block

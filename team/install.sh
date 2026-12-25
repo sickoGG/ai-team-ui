@@ -30,5 +30,7 @@ skills/ai-team/SKILL.md $HOME/.claude/skills/ai-team/SKILL.md
 agents/planner.md $HOME/.claude/agents/planner.md
 END
 [ "${1:-}" != --check ] || exit "$changed"
+conf="$HOME/.config/ai-team/models.conf"      # the user's own settings: created once, never replaced
+if [ -e "$conf" ]; then echo "kept     $conf"; else mkdir -p "$(dirname "$conf")"; cp models.conf "$conf"; echo "installed $conf"; fi
 for tool in hermes agy; do command -v "$tool" >/dev/null || echo "note: '$tool' is not in PATH; /ai-team needs it"; done
 case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) echo "note: add $HOME/.local/bin to PATH" ;; esac
