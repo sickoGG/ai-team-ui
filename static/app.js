@@ -1,6 +1,6 @@
 import { html, render, useEffect, useRef, useState } from "./vendor/htm-preact.js";
 import { LANES, STATE, inSession, rootOf, teamJobs, when } from "./format.js";
-import { Chat, Detail, Empty, JobHead, JobList, reveal } from "./views.js";
+import { Chat, Detail, Empty, Info, JobHead, JobList, reveal } from "./views.js";
 import { Timeline } from "./timeline.js";
 
 const THEMES = { auto: "ธีม: ตามระบบ", light: "ธีม: สว่าง", dark: "ธีม: มืด" };
@@ -53,6 +53,32 @@ function SessionSelect({ runs, value, onChange }) {
       ${list.map(r => html`<option key=${r.session} value=${r.session}>${when(r.start)} ${r.title.slice(0, 60)}</option>`)}
     </optgroup>`)}
   </select>`;
+}
+
+/* Back to the top, with a ring that shows how far down the page is. */
+function ToTop({ motion }) {
+  const [at, setAt] = useState({ shown: false, done: 0 });
+  const [going, setGoing] = useState(false);       // plays the take-off once per click
+  const measure = () => {
+    const room = document.documentElement.scrollHeight - innerHeight;
+    const next = { shown: scrollY > 400, done: room > 0 ? Math.round(Math.min(1, scrollY / room) * 100) / 100 : 0 };
+    setAt(old => old.shown === next.shown && old.done === next.done ? old : next);
+  };
+  useEffect(measure);       // the page also grows while nobody scrolls
+  useEffect(() => {
+    addEventListener("scroll", measure, { passive: true });
+    addEventListener("resize", measure);
+    return () => { removeEventListener("scroll", measure); removeEventListener("resize", measure); };
+  }, []);
+  return html`<button type="button" class=${`toTop${at.shown || going ? " shown" : ""}${motion ? " motion" : ""}${going ? " go" : ""}`}
+    aria-label="กลับขึ้นบนสุด" title="กลับขึ้นบนสุด" onAnimationEnd=${() => setGoing(false)}
+    onClick=${() => { setGoing(motion); scrollTo({ top: 0, behavior: motion ? "smooth" : "instant" }); }}>
+    <svg viewBox="0 0 48 48" aria-hidden="true">
+      <circle class="rail" cx="24" cy="24" r="21" />
+      <circle class="done" cx="24" cy="24" r="21" pathLength="1" stroke-dashoffset=${1 - at.done} />
+      <path d="M24 32V17M17.5 23.5 24 17l6.5 6.5" />
+    </svg>
+  </button>`;
 }
 
 function App() {
@@ -284,7 +310,7 @@ function App() {
   const filtered = status !== "all" || Boolean(query) || team === "1" || session !== "*";
   const count = value => value === "all" ? jobs.length : jobs.filter(r => r.status === value).length;
 
-  return html`<div class=${"app" + (failure ? " stale" : "")}>
+  return html`<div class=${"app" + (failure ? " stale" : "") + (motion === "1" ? " scrollfx" : "")}>
     <header class="top">
       <h1>AI Team</h1>
       <div class=${"summary" + (busy.length ? " busy" : "")} role="status">${!data ? "กำลังโหลด" : busy.length ? "กำลังทำ: " + busy.join(", ") : "ทุกตัวว่าง"}</div>
@@ -312,7 +338,8 @@ function App() {
             ${FILTERS.map(([v, text]) => html`<button type="button" key=${v} aria-pressed=${status === v}
               onClick=${() => { setStatus(v); setPicked(null); }}>${text} <small>${count(v)}</small></button>`)}
           </div>
-          <label class="check"><input type="checkbox" checked=${team === "1"} onChange=${e => setTeam(e.target.checked ? "1" : "0")} />เฉพาะงานที่ใช้ทีม</label>
+          <div class="check"><label class="check"><input type="checkbox" checked=${team === "1"} onChange=${e => setTeam(e.target.checked ? "1" : "0")} />เฉพาะงานที่ใช้ทีม</label>
+            <${Info} text="แสดงงานที่สั่ง /ai-team หรือมีสมาชิกทีมช่วย ติ๊กออกเพื่อดูทุกงาน" /></div>
           <label class="check"><input type="checkbox" checked=${notify} disabled=${!canNotify} onChange=${changeNotify} />แจ้งเตือนเมื่องานจบ <small>${notifyNote}</small></label>
         </div>
         <${JobList} jobs=${listed} runs=${runs} all=${full ? full.runs : []} current=${current} now=${now} onPick=${pick} />
@@ -333,6 +360,7 @@ function App() {
               action=${filtered ? "ล้างตัวกรอง แสดงทุกงาน" : ""} onAction=${reset} />`}
       </main>
     </div>
+    <${ToTop} motion=${motion === "1"} />
   </div>`;
 }
 

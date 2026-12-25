@@ -1,6 +1,6 @@
 import { html, useLayoutEffect, useRef, useState } from "./vendor/htm-preact.js";
 import { FACES, ICON, LANES, NAME, ROLE, clock, endOf, faceOf, models, promptOf, rootOf, span, statusOf } from "./format.js";
-import { Badge } from "./views.js";
+import { Badge, Info } from "./views.js";
 
 const STEPS = [60, 120, 300, 600, 900, 1800, 3600, 7200, 14400, 21600];     // axis tick spacing, seconds
 const RANGES = [["job", "งานนี้"], ["30", "30 นาที"], ["180", "3 ชม."], ["1440", "24 ชม."]];
@@ -88,7 +88,9 @@ export function Timeline({ open, onToggle, range, onRange, motion, onMotion, ...
   return html`<section class=${motion ? "timeline motion" : "timeline"} aria-label="Timeline">
     <div class="panelHead">
       <button type="button" class="toggle" aria-expanded=${open} onClick=${onToggle}>${open ? "▾" : "▸"} Timeline</button>
+      <${Info} text="แต่ละแถวคือสมาชิก 1 ตัว แต่ละแท่งคือการทำงาน 1 ครั้ง ความยาวคือเวลาที่ใช้ เส้นตั้งคือการส่งงานต่อ กดแท่งเพื่อเปิดงานนั้น" />
       ${open && html`<label class="switch"><input type="checkbox" checked=${motion} onChange=${e => onMotion(e.target.checked)} />ภาพเคลื่อนไหว</label>`}
+      ${open && html`<${Info} text="เปิดหรือปิดภาพเคลื่อนไหวของ Timeline การ์ดตอนเลื่อนหน้า และปุ่มกลับขึ้นบนสุด" />`}
       ${open && html`<fieldset class="seg" aria-label="ช่วงเวลาในกราฟ">
         ${RANGES.map(([value, text]) => html`<label key=${value}>
           <input type="radio" name="range" value=${value} checked=${range === value} onChange=${() => onRange(value)} />${text}</label>`)}

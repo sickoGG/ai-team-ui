@@ -231,6 +231,40 @@ th { font-size: 13px; color: var(--soft); }
 @keyframes grow { from { transform: scaleX(0); } }
 @keyframes march { from { stroke-dashoffset: 11; } to { stroke-dashoffset: 0; } }
 .switch { display: flex; gap: 6px; align-items: center; margin-left: auto; font-size: 12px; color: var(--soft); cursor: pointer; }
+.toTop { position: fixed; right: 22px; bottom: 22px; z-index: 6; width: 48px; height: 48px; padding: 0; border: 0; border-radius: 50%;
+  background: var(--sheet); color: var(--ink); box-shadow: 0 6px 20px rgb(0 0 0 / .28); visibility: hidden; opacity: 0; cursor: pointer; }
+.toTop.shown { visibility: visible; opacity: 1; }
+/* Faded until pointed at, so it does not hide the text under it. Touch screens have no pointing, so only a little. */
+.toTop.shown:not(:hover, :focus-visible, .go) { opacity: .7; }
+@media (hover: hover) { .toTop.shown:not(:hover, :focus-visible, .go) { opacity: .35; } }
+.toTop svg { display: block; width: 100%; height: 100%; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.toTop .rail { stroke: var(--grid); stroke-width: 3; }
+.toTop .done { stroke: var(--claude); stroke-width: 3; stroke-dasharray: 1; transform: rotate(-90deg); transform-origin: center; }
+.toTop path { stroke: currentColor; stroke-width: 2.5; }
+.toTop:hover { background: var(--raise); color: var(--claude); }
+.toTop.motion { transform: translateY(12px); transition: opacity .25s, transform .25s ease-out, visibility .25s, background-color .2s; }
+.toTop.motion.shown { transform: none; }
+.toTop.motion.shown:hover { transform: translateY(-3px); }
+.toTop.motion path { transition: transform .2s ease-out; }
+.toTop.motion:hover path { transform: translateY(-2px); }
+.toTop.motion.shown:active { transform: scale(.88); }
+.toTop.motion.go { animation: ripple .6s ease-out; }        /* stays on screen until this ends */
+.toTop.motion.go path { animation: takeoff .6s ease-in-out; }
+@keyframes ripple { from { box-shadow: 0 0 0 0 var(--claude); } to { box-shadow: 0 0 0 16px transparent; } }
+@keyframes takeoff { 45% { transform: translateY(-30px); opacity: 0; } 46% { transform: translateY(30px); opacity: 0; } }
+/* Cards rise into place as they are scrolled into view. Browsers without scroll timelines just show them. */
+@supports (animation-timeline: view()) {
+  .scrollfx :is(.card, .bubble, .cross) { animation: rise linear both; animation-timeline: view(); animation-range: entry 0px entry 140px; }
+}
+@keyframes rise { from { opacity: 0; transform: translateY(28px) scale(.98); } }
+.info { position: relative; display: inline-flex; vertical-align: middle; margin-left: 6px; }
+.info button { width: 16px; height: 16px; padding: 0; border: 1px solid var(--soft); border-radius: 50%; background: none; color: var(--soft);
+  font: italic 700 11px/14px Georgia, serif; cursor: help; }
+.info:hover button, .info button:focus-visible { border-color: var(--claude); color: var(--claude); }
+.info .tip { display: none; position: absolute; top: 100%; left: 0; z-index: 8; width: max-content; max-width: min(250px, 80vw); margin-top: 0;
+  padding: 8px 12px; background: var(--raise); color: var(--ink); border: 1px solid var(--grid); border-radius: 8px;
+  box-shadow: 0 8px 22px rgb(0 0 0 / .3); font-size: 12.5px; font-weight: 400; line-height: 1.55; white-space: normal; text-align: left; }
+.info:hover .tip, .info:focus-within .tip { display: block; }
 @media (prefers-reduced-motion: no-preference) {
   html { scroll-behavior: smooth; }
   .summary.busy::before { animation: pulse 1.6s ease-in-out infinite alternate; }

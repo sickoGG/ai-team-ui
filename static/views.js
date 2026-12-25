@@ -122,6 +122,34 @@ function RunCard({ run, runs, isLead, now }) {
   </section>`;
 }
 
+const ABOUT = {
+  "Planner": "ตัววาง plan ที่ Claude ส่งงานให้ก่อนเขียน code",
+  "ถามไขว้": "ให้อีกตัวตรวจข้อสงสัย: ยืนยัน แย้ง หรือไม่แน่ใจ ถ้าแย้ง คนเจอตอบกลับได้ 1 ครั้ง ข้อที่ยังไม่ลงตัว Claude ตัดสิน",
+  "ผู้เชี่ยวชาญ": "แต่ละตัวได้หน้าที่คนละอย่าง และไม่เห็นคำตอบของกัน",
+  "ปรึกษาทีม": "Hermes และ Antigravity ได้โจทย์เดียวกัน",
+};
+const TOKENS = {
+  "Token เข้า": "token ที่ model อ่านใหม่ ไม่รวมส่วนที่อ่านจาก cache",
+  "จาก cache": "ส่วนที่เคยส่งแล้ว model อ่านซ้ำจาก cache ซึ่งถูกกว่าปกติ",
+  "Token ออก": "token ที่ model เขียนตอบ ขึ้น (ไม่ครบ) เมื่อบางตัวไม่ได้บันทึกไว้",
+};
+
+/* An "i" that explains the thing beside it while it is pointed at or focused. */
+export function Info({ text }) {
+  const bubble = useRef(null);
+  const place = () => {       // slide the bubble back inside the sidebar or the window
+    const el = bubble.current, side = el.closest(".side");
+    el.style.left = "0px";
+    const box = el.getBoundingClientRect(), edge = side ? side.getBoundingClientRect() : { left: 0, right: document.documentElement.clientWidth };
+    el.style.left = `${Math.min(0, edge.right - 8 - box.right) + Math.max(0, edge.left + 8 - box.left)}px`;
+  };
+  return html`<span class="info" onPointerEnter=${place}>
+    <button type="button" aria-label=${"คำอธิบาย: " + text} onFocus=${place}
+      onKeyDown=${e => { if (e.key === "Escape") { e.stopPropagation(); e.target.blur(); } }}>i</button>
+    <span class="tip" ref=${bubble} aria-hidden="true">${text}</span>
+  </span>`;
+}
+
 function rounds(team) {
   const groups = new Map();
   for (const r of team) groups.set(r.group, [...(groups.get(r.group) || []), r]);
@@ -167,7 +195,7 @@ export function JobHead({ id, runs, all, now, ready, picked, onLatest, onReveal 
       <div class="headRow"><${Chip} run=${root} runs=${all} now=${now} />
         ${picked && html`<button type="button" class="btn" onClick=${onLatest}>กลับไปงานล่าสุด (Esc)</button>`}</div>
       <h2 class="ask" tabindex="0">${promptOf(root)}</h2>
-      <dl class="facts">${facts.map(([name, value]) => html`<div key=${name}><dt>${name}</dt><dd>${value}</dd></div>`)}</dl>
+      <dl class="facts">${facts.map(([name, value]) => html`<div key=${name}><dt>${name}${TOKENS[name] && html`<${Info} text=${TOKENS[name]} />`}</dt><dd>${value}</dd></div>`)}</dl>
       <${Usage} runs=${runs} all=${all} now=${now} ready=${ready} onReveal=${onReveal} />
   </section>`;
 }
@@ -179,7 +207,7 @@ export function Detail({ id, runs, all, now }) {
     <h3 class="section">${running ? "Claude กำลังทำ" : "ผลลัพธ์จาก Claude"}</h3>
     <${RunCard} key=${root.id} run=${root} runs=${all} isLead=${true} now=${now} />
     ${unsummed && html`<p class="tokens">งานนี้ไม่มีสรุป finding</p>`}
-    ${rounds(team).map(g => html`<div key=${g.key}><h3 class="section">${g.title}</h3>
+    ${rounds(team).map(g => html`<div key=${g.key}><h3 class="section">${g.title}<${Info} text=${ABOUT[g.title.replace(/ รอบ \d+$/, "")]} /></h3>
       ${g.list.some(crossOf) && html`<${CrossTable} runs=${g.list} />`}
       <div class="round">${g.list.map(r => html`<${RunCard} key=${r.id} run=${r} runs=${all} isLead=${false} now=${now} />`)}</div></div>`)}
   </article>`;
