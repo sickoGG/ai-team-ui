@@ -77,17 +77,18 @@ function Graph({ runs, all, current, range, now, onPick }) {
       ${tracks}
       ${ticks.map(t => html`<line key=${"l" + t} class="tick" x1=${x(t)} x2=${x(t)} y1="0" y2=${y} />`)}
       ${ticks.filter(t => x(t) < W - 36).map(t => html`<text key=${"t" + t} x=${x(t) + 4} y=${y + 12}>${clock(t)}</text>`)}
-      ${handoffs.map(r => html`<path key=${"p" + r.id} d=${`M${pos[r.id].x + 1} ${pos[r.parent].y + pos[r.parent].h}V${pos[r.id].y + 6}`} />`)}
+      ${handoffs.map(r => html`<path key=${"p" + r.id} pathLength="1" d=${`M${pos[r.id].x + 1} ${pos[r.parent].y + pos[r.parent].h}V${pos[r.id].y + 6}`} />`)}
       ${bars}
     </svg>
     ${labels}
   </div>`;
 }
 
-export function Timeline({ open, onToggle, range, onRange, ...graph }) {
-  return html`<section class="timeline" aria-label="Timeline">
+export function Timeline({ open, onToggle, range, onRange, motion, onMotion, ...graph }) {
+  return html`<section class=${motion ? "timeline motion" : "timeline"} aria-label="Timeline">
     <div class="panelHead">
       <button type="button" class="toggle" aria-expanded=${open} onClick=${onToggle}>${open ? "▾" : "▸"} Timeline</button>
+      ${open && html`<label class="switch"><input type="checkbox" checked=${motion} onChange=${e => onMotion(e.target.checked)} />ภาพเคลื่อนไหว</label>`}
       ${open && html`<fieldset class="seg" aria-label="ช่วงเวลาในกราฟ">
         ${RANGES.map(([value, text]) => html`<label key=${value}>
           <input type="radio" name="range" value=${value} checked=${range === value} onChange=${() => onRange(value)} />${text}</label>`)}

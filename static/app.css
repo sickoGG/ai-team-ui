@@ -220,9 +220,20 @@ th { font-size: 13px; color: var(--soft); }
   .findings td:empty { display: none; }
   .findings td::before { content: attr(data-th) ": "; color: var(--soft); }
 }
+/* Timeline animation, switched by its checkbox, which starts from the system's reduced-motion setting.
+   Hand-off lines draw, new bars grow from their start, moved bars slide, running bars have a marching edge. */
+.motion .graph path { stroke-dasharray: 1; animation: draw .5s ease-out both; }
+.motion .graph .bar { transform-box: fill-box; transform-origin: left center; animation: grow .5s ease-out both;
+  transition: x .4s ease-out, y .4s ease-out, width .4s ease-out; }
+.motion .graph .bar.running { stroke: var(--ink); stroke-width: 1.5; stroke-dasharray: 6 5;
+  animation: grow .5s ease-out both, march .8s linear infinite; }
+@keyframes draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes grow { from { transform: scaleX(0); } }
+@keyframes march { from { stroke-dashoffset: 11; } to { stroke-dashoffset: 0; } }
+.switch { display: flex; gap: 6px; align-items: center; margin-left: auto; font-size: 12px; color: var(--soft); cursor: pointer; }
 @media (prefers-reduced-motion: no-preference) {
   html { scroll-behavior: smooth; }
-  .bar.running, .summary.busy::before { animation: pulse 1.6s ease-in-out infinite alternate; }
+  .summary.busy::before { animation: pulse 1.6s ease-in-out infinite alternate; }
   .meter.running b { animation: tick 1.2s ease-out; }
   @keyframes tick { from { color: var(--c); } }
   @keyframes pulse { to { opacity: .5; } }

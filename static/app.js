@@ -76,6 +76,7 @@ function App() {
   const [range, setRange] = useStored("range", "job");
   const [timeline, setTimeline] = useStored("timeline", "1");
   const [theme, setTheme] = useStored("theme", "auto");
+  const [motion, setMotion] = useStored("motion", matchMedia("(prefers-reduced-motion: reduce)").matches ? "0" : "1");
   const [notify, setNotify] = useState(canNotify && Notification.permission === "granted" && localStorage.getItem("notify") === "1");
   const [notifyNote, setNotifyNote] = useState("");
   const [detail, setDetail] = useState(null);       // { id, key, runs }
@@ -324,7 +325,7 @@ function App() {
             ${[["overview", "ภาพรวม"], ["chat", "บทสนทนา"]].map(([v, text]) => html`<button type="button" key=${v} aria-pressed=${tab === v}
               onClick=${() => setTab(v)}>${text}</button>`)}</div>`}
         ${data && (tab === "overview" || !headRuns.length) && html`<${Timeline} open=${timeline === "1"} onToggle=${() => setTimeline(timeline === "1" ? "0" : "1")}
-      range=${range} onRange=${setRange} runs=${runs} all=${full.runs} current=${current} now=${now} onPick=${pickBar} />`}
+      range=${range} onRange=${setRange} motion=${motion === "1"} onMotion=${on => setMotion(on ? "1" : "0")} runs=${runs} all=${full.runs} current=${current} now=${now} onPick=${pickBar} />`}
         ${shown && tab === "chat" ? html`<${Chat} key=${shown.id} id=${shown.id} runs=${shown.runs} all=${full.runs} now=${now} who=${who} onWho=${setWho} />`
           : shown ? html`<${Detail} key=${shown.id} id=${shown.id} runs=${shown.runs} all=${full.runs} now=${now} />`
           : !data || current ? html`<div class="panel loading" role="status">กำลังโหลด</div>`
