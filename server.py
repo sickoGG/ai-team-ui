@@ -320,6 +320,17 @@ def read_hermes(since, problems):
     return runs
 
 
+def hermes_failed(content):
+    """A Hermes tool result is JSON, sometimes with a note after it. Plain text counts as fine."""
+    try:
+        result = json.JSONDecoder().raw_decode(content.lstrip())[0]
+    except ValueError:
+        return False
+    return isinstance(result, dict) and bool(
+        result.get("error") or result.get("success") is False or result.get("exit_code")
+        or result.get("status") in ("error", "blocked"))
+
+
 def hermes_session(db, s):
     b = Builder("hermes", s["id"], base(s["cwd"] or ""))
     b.model = (s["model"] or "").split("/")[-1]
@@ -329,7 +340,7 @@ def hermes_session(db, s):
         if m["role"] == "user":
             b.prompt(t, BOILERPLATE.sub("", text, count=1))
         elif m["role"] == "tool":
-            b.result(t, m["tool_call_id"])
+            b.result(t, m["tool_call_id"], hermes_failed(text))
         elif m["role"] == "assistant":
             calls = json.loads(m["tool_calls"]) if m["tool_calls"] else []
             for c in calls:

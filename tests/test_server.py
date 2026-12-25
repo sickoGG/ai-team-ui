@@ -106,8 +106,9 @@ class HermesTest(unittest.TestCase):
         calls = json.dumps([{"id": i, "function": {"name": "read_file", "arguments": "{}"}} for i in ("a", "b", "c")])
         for role, tool_calls, call_id, t in (("user", None, None, 0), ("assistant", calls, None, 1),
                                              ("tool", None, "b", 2), ("tool", None, "a", 5)):
+            content = '{"output": "", "exit_code": 127, "error": null}\nnote' if call_id == "b" else "new"
             db.execute("insert into messages (session_id, role, content, tool_calls, tool_call_id, timestamp)"
-                       " values ('long', ?, 'new', ?, ?, ?)", (role, tool_calls, call_id, self.now + t))
+                       " values ('long', ?, ?, ?, ?, ?)", (role, content, tool_calls, call_id, self.now + t))
         db.commit()
         db.close()
         for name, value in (("HERMES_DB", home / "state.db"), ("CLAUDE", home / "claude"), ("GEMINI", home / "gemini")):
@@ -122,6 +123,13 @@ class HermesTest(unittest.TestCase):
     def test_parallel_calls_finish_on_their_own_result(self):
         run = server.collect(1)[1][0]
         self.assertEqual([s["done"] and round(s["done"] - self.now) for s in run["steps"]], [5, 2, None])
+        self.assertEqual([s["error"] for s in run["steps"]], [False, True, False])
+
+    def test_failed_tool_results(self):
+        for content in ('{"error": "no file"}', '{"success": false}', '{"status": "blocked"}', '{"exit_code": -1}'):
+            self.assertTrue(server.hermes_failed(content), content)
+        for content in ('{"error": null, "exit_code": 0}', '{"content": "error: x"}', "Error in a web page", "[1]", ""):
+            self.assertFalse(server.hermes_failed(content), content)
 
 
 class HttpTest(unittest.TestCase):
